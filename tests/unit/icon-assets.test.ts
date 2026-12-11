@@ -15,6 +15,40 @@ describe('icon assets', () => {
     expect(existsSync(resolve(iconsDir, 'icon.png'))).toBe(true);
   });
 
+  it('ships the vector brand mark used by the favicon and docs', () => {
+    for (const name of ['brand.svg', 'brand-glyph.svg']) {
+      const path = resolve(iconsDir, name);
+      expect(existsSync(path), `${name} is missing`).toBe(true);
+
+      const svg = readFileSync(path, 'utf8').trim();
+      expect(svg.startsWith('<svg'), `${name} is not an SVG document`).toBe(true);
+      expect(svg.endsWith('</svg>'), `${name} is truncated`).toBe(true);
+      expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"');
+    }
+
+    // The full mark carries the azure gradient identity; the glyph is monochrome on purpose so it
+    // can inherit `currentColor` next to the other sidebar icons.
+    const brand = readFileSync(resolve(iconsDir, 'brand.svg'), 'utf8');
+    expect(brand).toContain('#147EF0');
+    expect(brand).toContain('#03479B');
+    expect(readFileSync(resolve(iconsDir, 'brand-glyph.svg'), 'utf8')).toContain('currentColor');
+  });
+
+  it('serves the same mark to the renderer as its favicon', () => {
+    const path = resolve(process.cwd(), 'src/renderer/public/logo.svg');
+    expect(existsSync(path)).toBe(true);
+
+    const logo = readFileSync(path, 'utf8').trim();
+    expect(logo.startsWith('<svg')).toBe(true);
+    expect(logo.endsWith('</svg>')).toBe(true);
+    expect(logo).toContain('#147EF0');
+    expect(logo).toContain('#03479B');
+
+    // The favicon link has to resolve inside the Vite renderer root (`src/renderer`).
+    const html = readFileSync(resolve(process.cwd(), 'src/renderer/index.html'), 'utf8');
+    expect(html).toMatch(/<link[^>]+rel="icon"[^>]+href="\.\/logo\.svg"/);
+  });
+
   it('declares a valid ICO directory (the previous stub claimed a size larger than the file)', () => {
     const buf = readFileSync(resolve(iconsDir, 'icon.ico'));
     expect(buf.readUInt16LE(2)).toBe(1);

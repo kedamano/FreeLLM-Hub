@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="freellm-hub-title">
+  <title id="freellm-hub-title">FreeLLM Hub</title>
+  <defs>
+    <linearGradient id="freellm-hub-plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#147EF0" />
+      <stop offset="1" stop-color="#03479B" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112.64" fill="url(#freellm-hub-plate)" />
+  <g stroke="#FFFFFF" stroke-linecap="round" fill="none">
+    <line x1="122.88" y1="102.4" x2="245.76" y2="256" stroke-width="32.77" />
+    <line x1="81.92" y1="256" x2="245.76" y2="256" stroke-width="32.77" />
+    <line x1="122.88" y1="409.6" x2="245.76" y2="256" stroke-width="32.77" />
+    <line x1="245.76" y1="256" x2="404.48" y2="256" stroke-width="49.15" />
+  </g>
+  <g fill="#FFFFFF">
+    <circle cx="245.76" cy="256" r="53.76" />
+    <circle cx="122.88" cy="102.4" r="28.16" />
+    <circle cx="81.92" cy="256" r="28.16" />
+    <circle cx="122.88" cy="409.6" r="28.16" />
+    <circle cx="404.48" cy="256" r="38.4" />
+  </g>
+</svg>

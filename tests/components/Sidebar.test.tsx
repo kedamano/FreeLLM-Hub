@@ -40,6 +40,9 @@ describe('Sidebar', () => {
           active: async () => null,
         },
         gateway: { status: async () => ({ running: true }) },
+        // A deliberately odd version proves the footer renders what the app reports instead of a
+        // hardcoded string baked into the component.
+        app: { version: async () => '9.9.9-test' },
       },
     });
   });
@@ -85,8 +88,8 @@ describe('Sidebar', () => {
     expect(mockNavigate).toHaveBeenCalledWith('settings');
   });
 
-  it('should render the version info', () => {
+  it('should render the version reported by the app bridge', async () => {
     render(<Sidebar currentPage="dashboard" onNavigate={mockNavigate} />);
-    expect(screen.getByText('版本 0.1.0')).toBeInTheDocument();
+    expect(await screen.findByText('版本 9.9.9-test')).toBeInTheDocument();
   });
 });

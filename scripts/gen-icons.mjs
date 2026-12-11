@@ -1,4 +1,6 @@
 // Regenerates resources/icons/{icon.ico,icon.png,tray.png}.
+// Also emits the vector brand mark (resources/icons/brand.svg) and the renderer favicon
+// (src/renderer/public/logo.svg) from the same geometry, so raster and vector logos cannot drift.
 // Pure Node (zlib only) so the icon set stays reproducible without an image toolchain.
 import { deflateSync } from 'node:zlib';
 import { writeFileSync, mkdirSync } from 'node:fs';
@@ -7,10 +9,34 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = resolve(root, 'resources/icons');
+const publicDir = resolve(root, 'src/renderer/public');
 
-const TOP = [56, 189, 248];
-const BOTTOM = [99, 102, 241];
+// primary-500 -> primary-800 from tailwind.config.mjs, so the app icon matches the UI chrome.
+const TOP = [20, 126, 240];
+const BOTTOM = [3, 71, 155];
 const GLYPH = [255, 255, 255];
+
+const hex = ([r, g, b]) =>
+  '#' + [r, g, b].map((value) => value.toString(16).padStart(2, '0').toUpperCase()).join('');
+
+/**
+ * The brand mark: three free-model sources funnel into one hub, which emits one answer.
+ * Every value is a fraction of the plate edge and every shape is a circle or a round-capped
+ * segment, which is what lets the same numbers drive both the raster coverage sampler below
+ * and the SVG writers further down.
+ */
+const GEO = {
+  corner: 0.22,
+  hub: { x: 0.48, y: 0.5, r: 0.105 },
+  sources: [
+    { x: 0.24, y: 0.2, r: 0.055 },
+    { x: 0.16, y: 0.5, r: 0.055 },
+    { x: 0.24, y: 0.8, r: 0.055 },
+  ],
+  sourceWidth: 0.032,
+  out: { x: 0.79, y: 0.5, r: 0.075 },
+  outWidth: 0.048,
+};
 
 const CRC_TABLE = (() => {
   const t = new Int32Array(256);
@@ -174,24 +200,66 @@ function segmentDistance(x, y, ax, ay, bx, by) {
 }
 
 function glyphAlpha(x, y, n) {
-  const cx = n / 2;
-  const cy = n / 2;
-  const hub = Math.hypot(x - cx, y - cy) - n * 0.06;
-  let best = Math.max(0, Math.min(1, 0.5 - hub));
-  for (let i = 0; i < 3; i++) {
-    const a = -Math.PI / 2 + (i * 2 * Math.PI) / 3;
-    const nx = cx + Math.cos(a) * n * 0.29;
-    const ny = cy + Math.sin(a) * n * 0.29;
-    const node = Math.max(0, Math.min(1, 0.5 - (Math.hypot(x - nx, y - ny) - n * 0.075)));
-    const spoke = Math.max(0, Math.min(1, 0.5 - (segmentDistance(x, y, cx, cy, nx, ny) - n * 0.03)));
-    best = Math.min(1, best + node + spoke);
+  const cover = (dist) => Math.max(0, Math.min(1, 0.5 - dist));
+  const circle = (node, radius) =>
+    cover(Math.hypot(x - node.x * n, y - node.y * n) - radius * n);
+  const stroke = (a, b, half) =>
+    cover(segmentDistance(x, y, a.x * n, a.y * n, b.x * n, b.y * n) - half * n);
+
+  let best = circle(GEO.hub, GEO.hub.r);
+  for (const source of GEO.sources) {
+    best = Math.min(1, best + stroke(source, GEO.hub, GEO.sourceWidth) + circle(source, source.r));
   }
-  return best;
+  return Math.min(1, best + stroke(GEO.hub, GEO.out, GEO.outWidth) + circle(GEO.out, GEO.out.r));
+}
+
+/** Vector twin of `glyphAlpha`, drawn on the same unit grid. */
+function buildSvg(n = 512) {
+  const v = (value) => String(Number((value * n).toFixed(2)));
+  const segment = (a, b, width) =>
+    `<line x1="${v(a.x)}" y1="${v(a.y)}" x2="${v(b.x)}" y2="${v(b.y)}" stroke-width="${v(width * 2)}" />`;
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${n}" height="${n}" viewBox="0 0 ${n} ${n}" role="img" aria-labelledby="freellm-hub-title">
+  <title id="freellm-hub-title">FreeLLM Hub</title>
+  <defs>
+    <linearGradient id="freellm-hub-plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${hex(TOP)}" />
+      <stop offset="1" stop-color="${hex(BOTTOM)}" />
+    </linearGradient>
+  </defs>
+  <rect width="${n}" height="${n}" rx="${v(GEO.corner)}" fill="url(#freellm-hub-plate)" />
+  <g stroke="${hex(GLYPH)}" stroke-linecap="round" fill="none">
+${GEO.sources.map((source) => '    ' + segment(source, GEO.hub, GEO.sourceWidth)).join('\n')}
+    ${segment(GEO.hub, GEO.out, GEO.outWidth)}
+  </g>
+  <g fill="${hex(GLYPH)}">
+${[GEO.hub, ...GEO.sources, GEO.out].map((node) => '    ' + `<circle cx="${v(node.x)}" cy="${v(node.y)}" r="${v(node.r)}" />`).join('\n')}
+  </g>
+</svg>
+`;
+}
+
+/** Monochrome 24px glyph without the coloured plate, for inline UI use. */
+function buildGlyphSvg(n = 24) {
+  const v = (value) => String(Number((value * n).toFixed(2)));
+  const path = (a, b, width) =>
+    `  <path d="M${v(a.x)} ${v(a.y)}L${v(b.x)} ${v(b.y)}" stroke-width="${v(width * 2)}" />`;
+  const dot = (node) =>
+    `  <circle cx="${v(node.x)}" cy="${v(node.y)}" r="${v(node.r)}" fill="currentColor" stroke="none" />`;
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${n}" height="${n}" viewBox="0 0 ${n} ${n}" fill="none" stroke="currentColor" stroke-linecap="round">
+${GEO.sources.map((source) => path(source, GEO.hub, GEO.sourceWidth)).join('\n')}
+${path(GEO.hub, GEO.out, GEO.outWidth)}
+${dot(GEO.hub)}
+${GEO.sources.map(dot).join('\n')}
+${dot(GEO.out)}
+</svg>
+`;
 }
 
 function render(size, samples) {
   const n = size * samples;
-  const corner = n * 0.22;
+  const corner = n * GEO.corner;
   const out = Buffer.alloc(size * size * 4);
 
   for (let y = 0; y < size; y++) {
@@ -234,6 +302,7 @@ function render(size, samples) {
 mkdirSync(outDir, { recursive: true });
 const linuxDir = resolve(outDir, 'linux');
 mkdirSync(linuxDir, { recursive: true });
+mkdirSync(publicDir, { recursive: true });
 
 const icns = [16, 24, 32, 48, 64, 256].map((size) => ({
   size,
@@ -258,7 +327,13 @@ for (const size of [16, 32, 48, 64, 128, 256, 512]) {
 }
 writeFileSync(resolve(outDir, 'icon-512.png'), pngBySize.get(512));
 
+// The vector master lives beside the rasters; the renderer serves a copy as its favicon.
+writeFileSync(resolve(outDir, 'brand.svg'), buildSvg(512));
+writeFileSync(resolve(outDir, 'brand-glyph.svg'), buildGlyphSvg(24));
+writeFileSync(resolve(publicDir, 'logo.svg'), buildSvg(512));
+
 console.log(
   '[icons] wrote icon.ico (16/24/32/48/64/256), icon.png (256), icon-512.png, tray.png (32), ' +
-    `icon.icns (${ICNS_ENTRIES.length} PNG entries), linux/ (${[16, 32, 48, 64, 128, 256, 512].join('/')} px)`
+    `icon.icns (${ICNS_ENTRIES.length} PNG entries), linux/ (${[16, 32, 48, 64, 128, 256, 512].join('/')} px), ` +
+    'brand.svg, brand-glyph.svg, src/renderer/public/logo.svg'
 );
