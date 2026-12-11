@@ -130,6 +130,7 @@ describe('Gateway HTTP Integration', () => {
     server = new GatewayServer({
       host: '127.0.0.1',
       port: 0,
+      version: '0.1.3-test',
       scheduler: {
         execute: mockChat,
         executeStream: mockExecuteStream,
@@ -152,8 +153,25 @@ describe('Gateway HTTP Integration', () => {
       expect(response.statusCode).toBe(200);
       const body = response.json();
       expect(body.status).toBe('ok');
-      expect(body.version).toBe('0.1.0');
+      expect(body.version).toBe('0.1.3-test');
       expect(body.timestamp).toBeDefined();
+    });
+
+    it('falls back to a usable version when the host app does not supply one', async () => {
+      const unversioned = new GatewayServer({
+        host: '127.0.0.1',
+        port: 0,
+        scheduler: { execute: mockChat, executeStream: mockExecuteStream } as never,
+      });
+      await unversioned.start();
+      const unversionedApp = (unversioned as unknown as { app: FastifyInstance }).app;
+
+      try {
+        const body = (await unversionedApp.inject({ method: 'GET', url: '/health' })).json();
+        expect(body.version).toMatch(/^\d+\.\d+\.\d+/);
+      } finally {
+        await unversioned.stop();
+      }
     });
   });
 

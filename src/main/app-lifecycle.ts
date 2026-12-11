@@ -37,7 +37,7 @@ export class AppLifecycle {
 
   constructor() {
     this.scheduler = new Scheduler();
-    this.gatewayManager = new GatewayManager(this.scheduler);
+    this.gatewayManager = new GatewayManager(this.scheduler, {}, app.getVersion());
   }
 
   async initialize(): Promise<void> {

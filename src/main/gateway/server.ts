@@ -64,6 +64,16 @@ import { getAppLogger } from '../../core/log/logger.js';
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost']);
 const LOCAL_ORIGIN = /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i;
 
+/**
+ * `/health` must report the running build, but this module is imported straight from tests that
+ * never load Electron, so the version arrives through `GatewayServerOptions` in the app and only
+ * this fallback runs elsewhere. `npm_package_version` is set for anything launched through an npm
+ * script, which covers a gateway started outside the packaged app.
+ */
+function resolveAppVersion(): string {
+  return process.env.npm_package_version || '0.0.0-dev';
+}
+
 /** Inbound `X-Request-Id` is honoured but never trusted: length and charset are pinned. */
 function resolveRequestId(headerValue: unknown): string {
   if (typeof headerValue === 'string') {
@@ -294,6 +304,8 @@ export interface GatewayServerOptions {
   port?: number;
   scheduler: Scheduler;
   authValidator?: (token: string) => boolean;
+  /** Reported by `GET /health`; defaults to the packaged app version. */
+  version?: string;
 }
 
 export interface GatewayStatus {
@@ -312,6 +324,7 @@ export class GatewayServer {
   private configuredPort: number;
   private authValidator?: (token: string) => boolean;
   private lastError: string | null = null;
+  private version: string;
 
   constructor(options: GatewayServerOptions) {
     this.scheduler = options.scheduler;
@@ -319,6 +332,7 @@ export class GatewayServer {
     this.port = options.port ?? 0;
     this.configuredPort = this.port;
     this.authValidator = options.authValidator;
+    this.version = options.version || resolveAppVersion();
   }
 
   async start(): Promise<{ host: string; port: number }> {
@@ -454,7 +468,7 @@ export class GatewayServer {
     this.app.get('/health', async () => ({
       status: 'ok',
       timestamp: new Date().toISOString(),
-      version: '0.1.0',
+      version: this.version,
     }));
 
     this.app.get('/v1/models', async (request) => {

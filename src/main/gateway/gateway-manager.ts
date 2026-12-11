@@ -35,12 +35,15 @@ export class GatewayManager {
   private gatewayToken: string = '';
   private gatewayStartError: string | null = null;
   private gatewayConfig: GatewayConfig;
+  private version: string | undefined;
 
   constructor(
     private scheduler: Scheduler,
-    defaultConfig: Partial<GatewayConfig> = {}
+    defaultConfig: Partial<GatewayConfig> = {},
+    version?: string
   ) {
     this.gatewayConfig = { ...DEFAULT_GATEWAY_CONFIG, ...defaultConfig };
+    this.version = version;
   }
 
   initialize(): void {
@@ -54,6 +57,7 @@ export class GatewayManager {
         port: this.gatewayConfig.port,
         scheduler: this.scheduler,
         authValidator: this.createAuthValidator(),
+        version: this.version,
       });
       const { port } = await this.gatewayServer.start();
       this.gatewayStartError = null;

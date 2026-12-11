@@ -74,11 +74,12 @@ export async function startServer(options: StartServerOptions = {}): Promise<Web
   applyPersistedProviderEnabledFromSettings(readProfileSetting, registry);
 
   const scheduler = new Scheduler();
+  const version = readVersion();
   const gateway = new GatewayManager(scheduler, {
     host: '127.0.0.1',
     port: gatewayPort,
     authEnabled: false,
-  });
+  }, version);
   gateway.initialize();
   const gatewayResult = await gateway.start();
   if (!gatewayResult.ok) {
@@ -107,7 +108,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Web
   // without a restart, and there is no IPC layer in web mode to do it eagerly).
   const disposeProfileWatch = watchProfileChanges(scheduler);
 
-  await registerAdminApi(app, { scheduler, gateway, version: readVersion(), adminToken });
+  await registerAdminApi(app, { scheduler, gateway, version, adminToken });
   registerStaticRenderer(app, rendererDir);
 
   await app.listen({ host: adminHost, port: adminPort });
