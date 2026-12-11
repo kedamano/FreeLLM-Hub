@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { ServerIcon, CheckIcon } from '../components/Icons';
+import { ServerIcon, CheckIcon, ZapIcon } from '../components/Icons';
 import { useIPC, getFreellmApi, getAdminToken, setAdminToken } from '../hooks/useIPC';
 import { LoadingState } from '../components/ErrorBoundary';
 import UpdateCard from '../components/UpdateCard';
@@ -32,6 +32,10 @@ export default function SettingsPage() {
   const [showAgentHelp, setShowAgentHelp] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  // Request-shaping toggles: masking is opt-in (it rewrites prompts), compression is on.
+  const [privacyMasking, setPrivacyMasking] = useState(false);
+  const [toolCompression, setToolCompression] = useState(true);
+  const [shapingError, setShapingError] = useState<string | null>(null);
 
   const savedTimer = useRef<number | null>(null);
   const copiedTimer = useRef<number | null>(null);
@@ -69,12 +73,62 @@ export default function SettingsPage() {
   }, [snapshot]);
 
   useEffect(() => {
+    let cancelled = false;
+    async function loadShaping() {
+      const api = getFreellmApi();
+      if (!api) {
+        setShapingError('未连接后端服务，无法读取请求改写配置');
+        return;
+      }
+      try {
+        const all = (await api.settings.getAll()) as Record<string, string> | null;
+        if (cancelled || !all) return;
+        setPrivacyMasking((all.privacy_masking_enabled ?? 'false') === 'true');
+        setToolCompression((all.tool_compression_enabled ?? 'true') === 'true');
+        setShapingError(null);
+      } catch (err) {
+        if (!cancelled) {
+          setShapingError(err instanceof Error ? err.message : '读取请求改写配置失败');
+        }
+      }
+    }
+    void loadShaping();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     setLoading(false);
     return () => {
       if (savedTimer.current !== null) window.clearTimeout(savedTimer.current);
       if (copiedTimer.current !== null) window.clearTimeout(copiedTimer.current);
     };
   }, []);
+
+  const persistShaping = useCallback(async (key: string, value: string) => {
+    const api = getFreellmApi();
+    if (!api) {
+      setShapingError('未连接后端服务，无法保存配置');
+      return;
+    }
+    try {
+      const result = (await api.settings.set(key, value)) as { success?: boolean; error?: string } | null;
+      if (result && result.success === false) {
+        setShapingError(result.error || '保存失败');
+        return;
+      }
+      setShapingError(null);
+    } catch (err) {
+      setShapingError(err instanceof Error ? err.message : '保存失败');
+    }
+  }, []);
+
+  const toggleShaping = (key: 'privacy_masking_enabled' | 'tool_compression_enabled', value: boolean) => {
+    if (key === 'privacy_masking_enabled') setPrivacyMasking(value);
+    else setToolCompression(value);
+    void persistShaping(key, value ? 'true' : 'false');
+  };
 
   async function handleSaveGateway() {
     const api = getFreellmApi();
@@ -240,6 +294,72 @@ export default function SettingsPage() {
               </button>
             </div>
           )}
+        </div>
+      </div>
+
+      {/* Request Shaping: prompt rewriting applied on the way out and reversed on the way back */}
+      <div className="card card-hover mb-4">
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2">
+            <ZapIcon size={16} className="text-primary-500" />
+            <h3 className="text-sm font-semibold text-surface-800">请求改写</h3>
+          </div>
+        </div>
+
+        {shapingError && <p className="text-xs text-red-600 mb-3">{shapingError}</p>}
+
+        <div className="space-y-4">
+          {/* Privacy masking */}
+          <div className="flex items-center justify-between">
+            <div>
+              <span className="block text-sm font-medium text-surface-700">隐私脱敏</span>
+              <p className="text-[11px] text-surface-400 mt-0.5">
+                发送前把消息中的密钥、令牌等敏感值替换为占位符，响应返回时自动还原，避免凭据随提示词外传
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={privacyMasking}
+              aria-label="隐私脱敏"
+              onClick={() => toggleShaping('privacy_masking_enabled', !privacyMasking)}
+              className={`relative w-10 h-5 rounded-full transition-colors shrink-0 ${
+                privacyMasking ? 'bg-primary-500' : 'bg-surface-300'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${
+                  privacyMasking ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          {/* Tool-output compression */}
+          <div className="flex items-center justify-between">
+            <div>
+              <span className="block text-sm font-medium text-surface-700">工具输出压缩</span>
+              <p className="text-[11px] text-surface-400 mt-0.5">
+                对 tool 消息的长输出做压缩，先压缩再脱敏，减少进入提示词的体积与处理开销
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={toolCompression}
+              aria-label="工具输出压缩"
+              onClick={() => toggleShaping('tool_compression_enabled', !toolCompression)}
+              className={`relative w-10 h-5 rounded-full transition-colors shrink-0 ${
+                toolCompression ? 'bg-primary-500' : 'bg-surface-300'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${
+                  toolCompression ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
         </div>
       </div>
 

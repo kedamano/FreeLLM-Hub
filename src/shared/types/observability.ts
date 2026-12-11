@@ -41,6 +41,9 @@ export const AUDIT_EVENT_TYPES = [
   'request.failed',
   'credential.rotated',
   'credential.refreshed',
+  // Prompt rewriting applied by the gateway before dispatch: secret masking and
+  // tool-output compression. Counts only — never the secrets themselves.
+  'request.transformed',
 ] as const;
 
 export type AuditEventType = (typeof AUDIT_EVENT_TYPES)[number];

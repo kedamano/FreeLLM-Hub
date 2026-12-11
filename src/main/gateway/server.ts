@@ -17,12 +17,13 @@ import {
   type AuditStatus,
 } from '../../usage/audit-recorder.js';
 import type { SchedulerTrace, TraceEvent } from '../../scheduler/trace.js';
-import type { ProviderAdapter } from '../../core/providers/contracts.js';
+import type { ProviderAdapter, StreamChunk } from '../../core/providers/contracts.js';
 import { getProviderRegistry } from '../../core/providers/registry.js';
 import type {
   GatewayMessage,
   GatewayRequest,
   GatewayToolCall,
+  GatewayToolCallDelta,
   ProviderId,
 } from '../../shared/types/index.js';
 import { generateRequestId } from '../../shared/utils/index.js';
@@ -36,6 +37,15 @@ import {
 } from '../../shared/errors/index.js';
 import { TASK_TYPES, type TaskType } from '../../shared/types/index.js';
 import { redactSecrets } from '../security/secret-redaction.js';
+import {
+  createMaskSession,
+  maskContent,
+  restoreText,
+  StreamingRestorer,
+  maskedChars,
+  type MaskSession,
+} from '../security/masking.js';
+import { compressToolContent } from '../../scheduler/tool-compression.js';
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '../../core/providers/request-errors.js';
 import { getAppConfig } from '../../core/config/app-config.js';
 import { readSetting } from '../../core/settings/settings-store.js';
@@ -85,6 +95,197 @@ function isSelfUrl(baseUrl: string | undefined, host: string, port: number): boo
     return h === host && Number(u.port || 80) === port;
   } catch {
     return false;
+  }
+}
+
+/** Settings are stored as strings, so an unset key falls back to the feature default. */
+function boolSetting(raw: string | null, fallback: boolean): boolean {
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return fallback;
+}
+
+/** Off by default: masking rewrites the prompt, so it has to be an explicit opt-in. */
+function maskingEnabled(): boolean {
+  return boolSetting(readSetting('privacy_masking_enabled'), false);
+}
+
+/** On by default: tool dumps are the largest single item in an agent prompt. */
+function compressionEnabled(): boolean {
+  return boolSetting(readSetting('tool_compression_enabled'), true);
+}
+
+/**
+ * Rewrites the outbound message list in place and returns the mask session needed to
+ * reverse it on the way back, or null when nothing was masked.
+ *
+ * Two independent transforms, ordered so the cheaper one runs first: `tool` messages are
+ * compacted (RTK-style, Ebony-Vinyl/dsh-our-free-model) before secret masking runs, so
+ * masking never pays regex cost on lines that were about to be dropped anyway. The session
+ * lives only for this request and is never persisted — see ../security/masking.ts.
+ */
+function applyRequestTransforms(
+  messages: GatewayMessage[],
+  requestId: string
+): MaskSession | null {
+  let savedBytes = 0;
+  const kinds: string[] = [];
+  if (compressionEnabled()) {
+    for (const message of messages) {
+      if (message.role !== 'tool') continue;
+      const result = compressToolContent(message.content);
+      if (!result.changed) continue;
+      message.content = result.content;
+      savedBytes += result.savedBytes;
+      kinds.push(result.kind);
+    }
+  }
+
+  let maskedCount = 0;
+  let maskedCharsTotal = 0;
+  let session: MaskSession | null = null;
+  if (maskingEnabled()) {
+    const candidate = createMaskSession();
+    for (const message of messages) {
+      message.content = maskContent(message.content, candidate);
+    }
+    maskedCount = candidate.maskedCount();
+    maskedCharsTotal = maskedChars(candidate);
+    // An empty session carries no placeholders, so downstream restore would be pure overhead.
+    session = maskedCount > 0 ? candidate : null;
+  }
+
+  if (savedBytes > 0 || maskedCount > 0) {
+    recordAuditEvent({
+      requestId,
+      event: 'request.transformed',
+      detail: {
+        maskedCount,
+        maskedChars: maskedCharsTotal,
+        savedBytes,
+        kinds: [...new Set(kinds)],
+      },
+    });
+  }
+
+  return session;
+}
+
+/**
+ * Reverses masking on a response as it arrives. Content and every tool-call argument
+ * stream through their own holder, because a placeholder split across two SSE frames
+ * (`{{SECRET_` … `a1}}`) must never reach the client half-restored. Holders are keyed by
+ * tool-call index, which is stable for a single call across chunks.
+ */
+class ResponseRestorer {
+  private readonly contentRestorer: StreamingRestorer;
+  private readonly reasoningRestorer: StreamingRestorer;
+  private readonly argRestorers = new Map<number, StreamingRestorer>();
+
+  constructor(private readonly session: MaskSession | null) {
+    this.contentRestorer = new StreamingRestorer(session);
+    this.reasoningRestorer = new StreamingRestorer(session);
+  }
+
+  pushContent(text: string): string {
+    return this.contentRestorer.push(text);
+  }
+
+  pushReasoning(text: string): string {
+    return this.reasoningRestorer.push(text);
+  }
+
+  /**
+   * Restores every text-bearing field of a chunk in one pass, so a caller never has to
+   * remember which of the three streams it already consumed. Returns the chunk untouched
+   * when masking is off or the frame carries nothing restorable.
+   */
+  pushChunk<T extends StreamChunk>(chunk: T): T {
+    if (!this.session) return chunk;
+    if (!chunk.content && !chunk.reasoningContent && !chunk.toolCalls?.length) return chunk;
+    const next: StreamChunk = { ...chunk };
+    if (chunk.content) next.content = this.contentRestorer.push(chunk.content);
+    if (chunk.reasoningContent) next.reasoningContent = this.reasoningRestorer.push(chunk.reasoningContent);
+    if (chunk.toolCalls?.length) next.toolCalls = this.pushToolCalls(chunk.toolCalls);
+    return next as T;
+  }
+
+  /**
+   * Restores the frame that carries the finish reason. Nothing arrives afterwards to prove a
+   * dangling `{{SECRET_` was not a placeholder, so the text held back from earlier frames is
+   * released first (keeping its position) and this frame is restored in one shot with nothing
+   * withheld.
+   */
+  pushFinalChunk<T extends StreamChunk>(chunk: T): T {
+    const session = this.session;
+    if (!session) return chunk;
+    const tails = this.flushTails();
+    const next: StreamChunk = { ...chunk };
+
+    const content = `${tails.content}${chunk.content ? restoreText(chunk.content, session) : ''}`;
+    if (content) next.content = content;
+    else delete next.content;
+
+    const reasoning = `${tails.reasoning}${
+      chunk.reasoningContent ? restoreText(chunk.reasoningContent, session) : ''
+    }`;
+    if (reasoning) next.reasoningContent = reasoning;
+    else delete next.reasoningContent;
+
+    const calls: GatewayToolCallDelta[] = (chunk.toolCalls ?? []).map((call, position) => {
+      const index = call.index ?? position;
+      const args = call.function?.arguments ?? '';
+      const tail = tails.args.get(index) ?? '';
+      tails.args.delete(index);
+      if (!tail && !args) return call;
+      return { ...call, function: { ...call.function, arguments: `${tail}${restoreText(args, session)}` } };
+    });
+    for (const [index, tail] of tails.args) {
+      if (tail) calls.push({ index, function: { arguments: restoreText(tail, session) } });
+    }
+    if (calls.length) next.toolCalls = calls;
+    else delete next.toolCalls;
+
+    return next as T;
+  }
+
+  pushToolCalls(calls: GatewayToolCallDelta[]): GatewayToolCallDelta[] {
+    if (!this.session) return calls;
+    return calls.map((call, position) => {
+      const args = call.function?.arguments;
+      if (!args) return call;
+      const restorer = this.argsFor(call.index ?? position);
+      const restored = restorer.push(args);
+      if (restored === args) return call;
+      return { ...call, function: { ...call.function, arguments: restored } };
+    });
+  }
+
+  /** Releases whatever is still held back once the upstream stream is done. */
+  flush(): { content: string; reasoning: string; toolCalls: GatewayToolCallDelta[] } {
+    const tails = this.flushTails();
+    const toolCalls: GatewayToolCallDelta[] = [];
+    for (const [index, tail] of tails.args) {
+      if (tail) toolCalls.push({ index, function: { arguments: tail } });
+    }
+    return { content: tails.content, reasoning: tails.reasoning, toolCalls };
+  }
+
+  private flushTails(): { content: string; reasoning: string; args: Map<number, string> } {
+    const content = this.contentRestorer.flush();
+    const reasoning = this.reasoningRestorer.flush();
+    const args = new Map<number, string>();
+    for (const [index, restorer] of this.argRestorers) args.set(index, restorer.flush());
+    return { content, reasoning, args };
+  }
+
+  private argsFor(index: number): StreamingRestorer {
+    let restorer = this.argRestorers.get(index);
+    if (!restorer) {
+      restorer = new StreamingRestorer(this.session);
+      this.argRestorers.set(index, restorer);
+    }
+    return restorer;
   }
 }
 
@@ -462,6 +663,7 @@ export class GatewayServer {
           ...(m.tool_calls ? { toolCalls: m.tool_calls } : {}),
         });
       }
+      const maskSession = applyRequestTransforms(gatewayMessages, requestId);
 
       beginRequestAudit({
         requestId,
@@ -499,10 +701,24 @@ export class GatewayServer {
       const { trace, attemptCount } = createRequestTrace(requestId);
 
       if (stream) {
-        return this.handleStreamRequest(reply, gatewayRequest, startTime, trace, attemptCount);
+        return this.handleStreamRequest(
+          reply,
+          gatewayRequest,
+          startTime,
+          trace,
+          attemptCount,
+          maskSession
+        );
       }
 
-      return this.handleNonStreamRequest(reply, gatewayRequest, startTime, trace, attemptCount);
+      return this.handleNonStreamRequest(
+        reply,
+        gatewayRequest,
+        startTime,
+        trace,
+        attemptCount,
+        maskSession
+      );
     });
 
     // ─── Anthropic Messages API (/v1/messages) ─────────────────────
@@ -541,6 +757,7 @@ export class GatewayServer {
       }
 
       const gatewayRequest = translated.gateway;
+      const maskSession = applyRequestTransforms(gatewayRequest.messages, requestId);
       beginRequestAudit({
         requestId,
         route: routeUrl,
@@ -561,9 +778,25 @@ export class GatewayServer {
       const { trace, attemptCount } = createRequestTrace(requestId);
 
       if (gatewayRequest.stream) {
-        return this.handleAnthropicStreamRequest(reply, gatewayRequest, startTime, trace, attemptCount, requestId);
+        return this.handleAnthropicStreamRequest(
+          reply,
+          gatewayRequest,
+          startTime,
+          trace,
+          attemptCount,
+          requestId,
+          maskSession
+        );
       }
-      return this.handleAnthropicNonStreamRequest(reply, gatewayRequest, startTime, trace, attemptCount, requestId);
+      return this.handleAnthropicNonStreamRequest(
+        reply,
+        gatewayRequest,
+        startTime,
+        trace,
+        attemptCount,
+        requestId,
+        maskSession
+      );
     });
 
     this.app.post<{
@@ -792,7 +1025,8 @@ export class GatewayServer {
     request: GatewayRequest,
     startTime: number,
     trace: SchedulerTrace,
-    attemptCount: () => number
+    attemptCount: () => number,
+    maskSession: MaskSession | null
   ) {
     try {
       const result = await this.scheduler.execute(request, {
@@ -829,6 +1063,16 @@ export class GatewayServer {
       });
 
       const toolCalls = result.toolCalls;
+      // A whole non-stream body can be restored in one pass: no placeholder is split, so the
+      // streaming holder is unnecessary here.
+      const restoredContent = restoreText(result.content, maskSession);
+      const restoredReasoning = restoreText(result.reasoningContent ?? '', maskSession);
+      const restoredToolCalls = maskSession
+        ? toolCalls?.map((call) => ({
+            ...call,
+            function: { ...call.function, arguments: restoreText(call.function.arguments, maskSession) },
+          }))
+        : toolCalls;
 
       const response = {
         id: request.requestId,
@@ -842,9 +1086,9 @@ export class GatewayServer {
             message: {
               role: 'assistant',
               // OpenAI sends null content alongside tool_calls; clients branch on it.
-              content: toolCalls?.length && !result.content ? null : result.content,
-              ...(result.reasoningContent ? { reasoning_content: result.reasoningContent } : {}),
-              ...(toolCalls?.length ? { tool_calls: toolCalls } : {}),
+              content: toolCalls?.length && !result.content ? null : restoredContent,
+              ...(restoredReasoning ? { reasoning_content: restoredReasoning } : {}),
+              ...(toolCalls?.length ? { tool_calls: restoredToolCalls } : {}),
               finish_reason: result.finishReason,
             },
             finish_reason: result.finishReason,
@@ -906,7 +1150,8 @@ export class GatewayServer {
     request: GatewayRequest,
     startTime: number,
     trace: SchedulerTrace,
-    attemptCount: () => number
+    attemptCount: () => number,
+    maskSession: MaskSession | null
   ) {
     reply.hijack();
     const raw = reply.raw;
@@ -973,6 +1218,10 @@ export class GatewayServer {
         if (raw.write(data)) settle();
       });
 
+    // Placeholders can straddle two SSE frames, so the restorer holds back any tail that
+    // could still be the start of one; `flush` releases it right before the closing chunk.
+    const restorer = new ResponseRestorer(maskSession);
+
     (async () => {
       let providerId: ProviderId = 'unknown';
       let modelId = request.model ?? 'unknown';
@@ -991,16 +1240,20 @@ export class GatewayServer {
           // Usage is reported once, in the closing chunk, so it never needs a frame of its own.
           if (chunk.usage) usage = chunk.usage;
 
+          const restored = chunk.finishReason
+            ? restorer.pushFinalChunk(chunk)
+            : restorer.pushChunk(chunk);
+
           const delta: Record<string, unknown> = {};
           if (!sentRole) {
             delta.role = 'assistant';
             sentRole = true;
           }
-          if (chunk.content) delta.content = chunk.content;
+          if (restored.content) delta.content = restored.content;
           // Reasoning rides beside content under its own key so a client that only knows
           // `content` never receives chain-of-thought text as if it were the answer.
-          if (chunk.reasoningContent) delta.reasoning_content = chunk.reasoningContent;
-          if (chunk.toolCalls?.length) delta.tool_calls = chunk.toolCalls;
+          if (restored.reasoningContent) delta.reasoning_content = restored.reasoningContent;
+          if (restored.toolCalls?.length) delta.tool_calls = restored.toolCalls;
 
           if (chunk.finishReason || Object.keys(delta).length > 0) {
             if (firstTokenMs === null) firstTokenMs = Date.now() - startTime;
@@ -1024,6 +1277,35 @@ export class GatewayServer {
             ensureHead();
             await write(`data: ${sseData}\n\n`);
           }
+        }
+
+        // Emit whatever the restorer was still holding. A placeholder that occupied the very
+        // last frame has nothing after it to disambiguate, so it stays held until now; the
+        // client simply sees the text a frame late. It is never sent still masked, and never
+        // sent at all if the client already went away.
+        const pending = restorer.flush();
+        if (!clientGone && (pending.content || pending.reasoning || pending.toolCalls.length)) {
+          const tailChunk = JSON.stringify({
+            id: request.requestId,
+            object: 'chat.completion.chunk',
+            created: Math.floor(Date.now() / 1000),
+            model: modelId,
+            provider: providerId,
+            choices: [
+              {
+                index: 0,
+                delta: {
+                  ...(pending.content ? { content: pending.content } : {}),
+                  ...(pending.reasoning ? { reasoning_content: pending.reasoning } : {}),
+                  ...(pending.toolCalls.length ? { tool_calls: pending.toolCalls } : {}),
+                },
+                finish_reason: null,
+              },
+            ],
+          });
+
+          ensureHead();
+          await write(`data: ${tailChunk}\n\n`);
         }
 
         if (clientGone) {
@@ -1154,7 +1436,8 @@ export class GatewayServer {
     startTime: number,
     trace: SchedulerTrace,
     attemptCount: () => number,
-    requestId: string
+    requestId: string,
+    maskSession: MaskSession | null
   ) {
     const requestedModel = request.model ?? 'auto';
     try {
@@ -1191,7 +1474,32 @@ export class GatewayServer {
         durationMs: Date.now() - startTime,
       });
 
-      return reply.send(translateGatewayResponse({ ...result, requestId }, requestedModel));
+      // Restore before translating: the Anthropic envelope rebuilds content into blocks, so
+      // masking has to be reversed while the payload is still in gateway shape.
+      return reply.send(
+        translateGatewayResponse(
+          {
+            ...result,
+            requestId,
+            content: restoreText(result.content, maskSession),
+            ...(result.reasoningContent
+              ? { reasoningContent: restoreText(result.reasoningContent, maskSession) }
+              : {}),
+            ...(result.toolCalls
+              ? {
+                  toolCalls: result.toolCalls.map((call) => ({
+                    ...call,
+                    function: {
+                      ...call.function,
+                      arguments: restoreText(call.function.arguments, maskSession),
+                    },
+                  })),
+                }
+              : {}),
+          },
+          requestedModel
+        )
+      );
     } catch (err) {
       const desc = describeError(err);
       const providerId = (extractProviderId(err) ?? 'unknown') as ProviderId;
@@ -1240,7 +1548,8 @@ export class GatewayServer {
     startTime: number,
     trace: SchedulerTrace,
     attemptCount: () => number,
-    requestId: string
+    requestId: string,
+    maskSession: MaskSession | null
   ) {
     reply.hijack();
     const raw = reply.raw;
@@ -1254,13 +1563,16 @@ export class GatewayServer {
     });
 
     const translator = new AnthropicStreamTranslator(`msg_${requestId}`, requestedModel);
+    const restorer = new ResponseRestorer(maskSession);
     let clientGone = false;
     let closed = false;
     let stream: AsyncGenerator<{
       content?: string;
+      reasoningContent?: string;
       finishReason?: string;
       usage?: import('../../shared/types/index.js').GatewayUsage;
       model: string;
+      toolCalls?: GatewayToolCallDelta[];
       providerId: ProviderId;
     }> | null = null;
 
@@ -1303,7 +1615,10 @@ export class GatewayServer {
           providerId = chunk.providerId ?? providerId;
           modelId = chunk.model ?? modelId;
           if (chunk.usage) usage = chunk.usage;
-          const out = translator.push(chunk);
+          const restored = chunk.finishReason
+            ? restorer.pushFinalChunk(chunk)
+            : restorer.pushChunk(chunk);
+          const out = translator.push(restored);
           if (out) await write(out);
         }
 
@@ -1315,6 +1630,20 @@ export class GatewayServer {
             modelId,
           });
         } else {
+          // Only reachable when the generator ended without a finish reason: the final frame
+          // already released everything it was holding. Feeding the held tail through push()
+          // keeps it ahead of message_delta / message_stop; if the translator already finished,
+          // it drops the text rather than emitting it out of order — masked, never leaked.
+          const pending = restorer.flush();
+          if (pending.content || pending.reasoning || pending.toolCalls.length) {
+            const tailEvents = translator.push({
+              content: pending.content || undefined,
+              reasoningContent: pending.reasoning || undefined,
+              toolCalls: pending.toolCalls.length ? pending.toolCalls : undefined,
+            });
+            if (tailEvents) await write(tailEvents);
+          }
+
           // The usage tail chunk carries no finishReason, so the normal end of the
           // generator still owes the client message_delta + message_stop. When the
           // final chunk DID carry one, this is a no-op by design.

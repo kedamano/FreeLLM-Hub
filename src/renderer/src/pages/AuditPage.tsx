@@ -42,6 +42,7 @@ const EVENT_LABELS: Record<string, string> = {
   'stream.completed': '流结束',
   'stream.failed': '流失败',
   'client.disconnected': '客户端断开',
+  'request.transformed': '请求已改写',
   'request.completed': '请求完成',
   'request.failed': '请求失败',
   'credential.rotated': '切换密钥',
