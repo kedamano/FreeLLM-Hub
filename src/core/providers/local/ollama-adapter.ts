@@ -12,6 +12,7 @@ import { buildCapabilities, GENERIC_CHAT_CAPS } from '../../../shared/utils/capa
 import { contentToImages, contentToText } from '../../../shared/utils/content.js';
 import type { ModelCapability, ProviderConfigField, ProviderReadiness } from '../../../shared/types/index.js';
 import { mapHttpError, mapNetworkError, withRequestTimeout } from '../request-errors.js';
+import { sniffStreamBody } from '../stream-sniffer.js';
 
 const OLLAMA_CONFIG_FIELDS: ProviderConfigField[] = [
   {
@@ -258,19 +259,39 @@ export class OllamaAdapter implements ProviderAdapter {
     const decoder = new TextDecoder();
     let buffer = '';
 
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
+    const sniff = await sniffStreamBody(reader, decoder);
+    if (sniff.parsed !== undefined) {
+      const parsed = sniff.parsed as {
+        done?: boolean;
+        message?: { content?: string };
+        prompt_eval_count?: number;
+        eval_count?: number;
+      };
 
-        buffer += decoder.decode(value, { stream: true });
+      const chunk: StreamChunk = {};
+      if (parsed.message?.content) chunk.content = parsed.message.content;
+      if (parsed.done !== false) {
+        chunk.finishReason = 'stop';
+        chunk.usage = {
+          promptTokens: parsed.prompt_eval_count || 0,
+          completionTokens: parsed.eval_count || 0,
+          totalTokens: (parsed.prompt_eval_count || 0) + (parsed.eval_count || 0),
+        };
+      }
+      reader.releaseLock();
+      if (chunk.content || chunk.finishReason || chunk.usage) yield chunk;
+      return;
+    }
+
+    buffer = sniff.prefix ?? '';
+
+    try {
+      do {
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
-
         for (const line of lines) {
           const trimmed = line.trim();
           if (!trimmed) continue;
-
           try {
             const parsed = JSON.parse(trimmed) as {
               done: boolean;
@@ -278,7 +299,6 @@ export class OllamaAdapter implements ProviderAdapter {
               prompt_eval_count?: number;
               eval_count?: number;
             };
-
             if (parsed.message?.content) {
               yield { content: parsed.message.content };
             }
@@ -299,7 +319,11 @@ export class OllamaAdapter implements ProviderAdapter {
             // Skip malformed JSON
           }
         }
-      }
+
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+      } while (true);
     } finally {
       reader.releaseLock();
     }

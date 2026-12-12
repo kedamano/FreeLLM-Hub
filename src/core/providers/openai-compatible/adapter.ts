@@ -19,6 +19,7 @@ import {
   parseRetryAfterMs,
   withRequestTimeout,
 } from '../request-errors.js';
+import { sniffStreamBody } from '../stream-sniffer.js';
 
 export interface OpenAICompatibleConfig {
   providerId: string;
@@ -476,21 +477,52 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     const decoder = new TextDecoder();
     let buffer = '';
 
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
+    const sniff = await sniffStreamBody(reader, decoder);
+    if (sniff.parsed !== undefined) {
+      const parsed = sniff.parsed as {
+        choices?: Array<{
+          message?: {
+            content?: string | null;
+            tool_calls?: GatewayToolCall[];
+            reasoning_content?: string;
+            reasoning?: string;
+          };
+          finish_reason?: string;
+        }>;
+        usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+      };
 
-        buffer += decoder.decode(value, { stream: true });
+      const choice = parsed.choices?.[0];
+      const content = choice?.message?.content || '';
+      const reasoningContent = pickReasoning(choice?.message?.reasoning_content, choice?.message?.reasoning);
+      const chunk: StreamChunk = {};
+      if (content) chunk.content = content;
+      if (reasoningContent) chunk.reasoningContent = reasoningContent;
+      if (choice?.message?.tool_calls?.length) chunk.toolCalls = choice.message.tool_calls as StreamChunk['toolCalls'];
+      chunk.finishReason = choice?.finish_reason || (choice?.message?.tool_calls?.length ? 'tool_calls' : 'stop');
+      if (parsed.usage) {
+        chunk.usage = {
+          promptTokens: parsed.usage.prompt_tokens || 0,
+          completionTokens: parsed.usage.completion_tokens || 0,
+          totalTokens: parsed.usage.total_tokens || 0,
+        };
+      }
+      reader.releaseLock();
+      yield chunk;
+      return;
+    }
+
+    buffer = sniff.prefix ?? '';
+
+    try {
+      do {
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
-
         for (const line of lines) {
           const trimmed = line.trim();
           if (!trimmed || !trimmed.startsWith('data: ')) continue;
           const data = trimmed.slice(6);
           if (data === '[DONE]') return;
-
           try {
             const parsed = JSON.parse(data) as {
               choices?: Array<{
@@ -504,19 +536,13 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
               }>;
               usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
             };
-
             const chunk: StreamChunk = {};
             const choice = parsed.choices?.[0];
-
-            if (choice?.delta?.content) {
-              chunk.content = choice.delta.content;
-            }
+            if (choice?.delta?.content) chunk.content = choice.delta.content;
             if (choice?.delta?.reasoning_content || choice?.delta?.reasoning) {
               chunk.reasoningContent = pickReasoning(choice.delta.reasoning_content, choice.delta.reasoning);
             }
-            if (choice?.finish_reason) {
-              chunk.finishReason = choice.finish_reason;
-            }
+            if (choice?.finish_reason) chunk.finishReason = choice.finish_reason;
             if (parsed.usage) {
               chunk.usage = {
                 promptTokens: parsed.usage.prompt_tokens || 0,
@@ -524,10 +550,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
                 totalTokens: parsed.usage.total_tokens || 0,
               };
             }
-            if (choice?.delta?.tool_calls) {
-              chunk.toolCalls = choice.delta.tool_calls as StreamChunk['toolCalls'];
-            }
-
+            if (choice?.delta?.tool_calls) chunk.toolCalls = choice.delta.tool_calls as StreamChunk['toolCalls'];
             // Reasoning models emit a delta per token with nothing in it but role and
             // empties; forwarding those multiplies SSE frames on the wire for no payload.
             if (chunk.content || chunk.reasoningContent || chunk.toolCalls || chunk.finishReason || chunk.usage) {
@@ -537,7 +560,12 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
             // Skip malformed SSE data
           }
         }
-      }
+
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+      } while (true);
     } finally {
       reader.releaseLock();
     }
