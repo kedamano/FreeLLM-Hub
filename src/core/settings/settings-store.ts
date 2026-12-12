@@ -30,6 +30,8 @@ export const RESERVED_PREFIXES = [
   // managed by profile-store, never by the generic settings editor.
   'profile:',
   'active_profile',
+  // Routing groups: one JSON blob managed by routing-group.ts, not a user-editable key.
+  'routing-groups',
 ];
 
 export function isEditableKey(key: unknown): key is string {

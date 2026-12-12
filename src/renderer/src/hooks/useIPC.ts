@@ -11,6 +11,8 @@ import type {
   OAuthFlowState,
   ProfileActionResult,
   ProfileView,
+  RoutingActionResult,
+  RoutingGroupView,
   ProviderDailyPoint,
   ProviderQuotaUsage,
 } from '../../../shared/types/observability.js';
@@ -259,6 +261,20 @@ function createHttpApi(): FreeLLMApi {
         }),
       resetPool: (profileId: string) =>
         postJson<{ ok: boolean; cleared?: number }>(routeUrl('profiles:reset-pool', { profileId })),
+    },
+    routing: {
+      list: () => http<RoutingGroupView[]>(routeUrl('routing:list')),
+      create: (input: { name: string; mode: string; members: string[] }) =>
+        postJson<RoutingActionResult>(routeUrl('routing:create'), input),
+      update: (name: string, patch: { mode?: string; members?: string[] }) =>
+        http<RoutingActionResult>(routeUrl('routing:update', { groupName: name }), {
+          method: 'PUT',
+          body: JSON.stringify(patch),
+        }),
+      remove: (name: string) =>
+        http<{ ok: boolean; error?: string }>(routeUrl('routing:delete', { groupName: name }), {
+          method: 'DELETE',
+        }),
     },
     oauth: {
       start: (providerId: string) =>

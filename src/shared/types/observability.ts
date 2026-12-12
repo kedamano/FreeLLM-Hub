@@ -268,6 +268,20 @@ export interface ProfileActionResult {
   };
 }
 
+/** A Magpie-style routing group as shown in the console: name, selection mode and members. */
+export interface RoutingGroupView {
+  name: string;
+  mode: string;
+  members: string[];
+}
+
+/** Result of creating or updating a routing group. */
+export interface RoutingActionResult {
+  ok: boolean;
+  error?: string;
+  group?: RoutingGroupView;
+}
+
 /** Application self-update state, as the updater reports it to any surface. */
 export interface UpdateStateView {
   phase: 'idle' | 'checking' | 'not-available' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported';

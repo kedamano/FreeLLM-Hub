@@ -23,6 +23,14 @@ import type { ChatOptions } from '../core/providers/contracts.js';
 import { AllProvidersFailedError, QuotaExceededError, RateLimitError, ModelNotFoundError } from '../shared/errors/index.js';
 import { estimateTokens, estimateMessagesTokens } from '../usage/tokenizer.js';
 import { computeModelCost, quoteCallCost } from '../usage/cost-model.js';
+import { createHash } from 'node:crypto';
+import { contentToText } from '../shared/utils/content.js';
+import {
+  RoutingResolver,
+  isRoutingGroupModel,
+  routingGroupName,
+  type ResolvedRoutingMember,
+} from './routing-group.js';
 
 const MODEL_CATALOG_TTL_MS = 60000;
 const PROVIDER_HEALTH_TTL_MS = 10000;
@@ -56,12 +64,54 @@ export class Scheduler {
   private providerSuccessRates = new Map<string, number>();
   private providerLatencies = new Map<string, number>();
   private healthCachedAt = 0;
+  private routingResolver: RoutingResolver;
 
   constructor() {
     this.rateLimiter = new RateLimiter();
     this.circuitBreaker = new CircuitBreaker();
     this.retryPolicy = new RetryPolicy();
     this.quotaManager = new QuotaManager();
+    this.routingResolver = new RoutingResolver({
+      quotaManager: this.quotaManager,
+      circuitBreaker: this.circuitBreaker,
+    });
+  }
+
+  getRoutingResolver(): RoutingResolver {
+    return this.routingResolver;
+  }
+
+  /**
+   * Turn `group/<name>` into a concrete provider/model pin. Runs before the
+   * exact-match block so the scheduler's pinning, quota, circuit and retry logic
+   * all operate on a real member unchanged.
+   */
+  private resolveRoutingGroup(
+    group: string,
+    availableModels: ProviderModel[],
+    estimatedTokens: number,
+    sessionId: string | undefined,
+    trace?: SchedulerTrace
+  ): string | null {
+    if (!isRoutingGroupModel(group)) return null;
+    const name = routingGroupName(group);
+    const resolution: ResolvedRoutingMember | null = this.routingResolver.resolve(
+      name,
+      availableModels,
+      {
+        sessionId,
+        estimatedTokens,
+      }
+    );
+    if (!resolution) return null;
+    traceEvent(trace, {
+      stage: 'candidate.skipped',
+      providerId: resolution.providerId,
+      modelId: resolution.modelId,
+      reason: `routing_group:${resolution.mode}:${resolution.reason}`,
+      detail: { group: name, member: resolution.member, pinned: resolution.pinned },
+    });
+    return resolution.member;
   }
 
   registerProviderConfig(config: ProviderConfig): void {
@@ -86,6 +136,7 @@ export class Scheduler {
     const excluded = options?.excludeProviders || [];
     const excludedModels = options?.excludeModels || [];
     const estimatedTokens = options?.estimatedTokens ?? this.estimateRequestTokens(request);
+    const trace = options?.trace;
 
     let candidates = filterCandidates(availableModels, {
       taskType,
@@ -101,11 +152,37 @@ export class Scheduler {
       candidates = candidates.filter((m) => !excludedModels.includes(`${m.providerId}:${m.id}`));
     }
 
-    if (request.model) {
+    // Routing groups (`group/<name>`) resolve to a concrete member first so the
+    // pinning block below — and everything downstream — sees a real provider/model.
+    // The pin is kept in a local so a retry (whose excludedModels already contains
+    // the failed member) re-resolves the group instead of failing on the overwritten
+    // `request.model`; the original group id is left untouched for the audit trail.
+    let modelPin = request.model;
+    if (isRoutingGroupModel(request.model)) {
+      // A conversation's first user turn is the stable key: every later turn of the same
+      // chat replays it, so rotate-mode affinity keeps the thread on one member (prompt
+      // caches are per-provider) instead of hopping each request.
+      const firstUserMessage = request.messages.find((m) => m.role === 'user');
+      const sessionId = firstUserMessage
+        ? createHash('sha256').update(contentToText(firstUserMessage.content)).digest('hex').slice(0, 32)
+        : request.requestId;
+      const resolved = this.resolveRoutingGroup(request.model!, candidates, estimatedTokens, sessionId, trace);
+      if (resolved) {
+        modelPin = resolved;
+      } else {
+        traceEvent(trace, {
+          stage: 'candidate.skipped',
+          reason: 'no_routing_member',
+          detail: { group: routingGroupName(request.model!) },
+        });
+      }
+    }
+
+    if (modelPin) {
       const requested = candidates.filter(
         (model) =>
-          model.id === request.model ||
-          `${model.providerId}/${model.id}` === request.model
+          model.id === modelPin ||
+          `${model.providerId}/${model.id}` === modelPin
       );
       if (requested.length > 0) {
         candidates = requested;
@@ -129,7 +206,6 @@ export class Scheduler {
     const registry = getProviderRegistry();
     const throttled: Array<{ providerId: ProviderId; retryAfterMs: number }> = [];
     const quotaBlocked: ProviderId[] = [];
-    const trace = options?.trace;
     let considered = 0;
 
     for (const { model, score } of ranked) {

@@ -8,6 +8,7 @@ import * as schedulerService from '../main/services/scheduler-service.js';
 import * as settingsService from '../main/services/settings-service.js';
 import * as usageService from '../main/services/usage-service.js';
 import * as profileService from '../main/services/profile-service.js';
+import * as routingService from '../main/services/routing-service.js';
 import * as oauthService from '../main/services/oauth-service.js';
 import { exportCallLogs, wipeUserData } from '../usage/data-governance.js';
 import { getActiveProfileId } from '../core/settings/profile-store.js';
@@ -301,6 +302,24 @@ export async function registerAdminApi(app: FastifyInstance, opts: AdminApiOptio
 
   app.post<{ Params: { id: string } }>('/api/profiles/:id/reset-pool', async (request) =>
     profileService.resetProfilePool(request.params.id)
+  );
+
+  // ─── Routing groups ───────────────────────────────────────────────
+  app.get('/api/routing', async () => routingService.listRoutingGroups(scheduler));
+
+  app.post<{ Body: { name?: string; mode?: string; members?: string[] } }>(
+    '/api/routing',
+    async (request) => routingService.createRoutingGroup(scheduler, request.body ?? {})
+  );
+
+  app.put<{ Params: { groupName: string }; Body: { mode?: string; members?: string[] } }>(
+    '/api/routing/:groupName',
+    async (request) =>
+      routingService.updateRoutingGroup(scheduler, request.params.groupName, request.body ?? {})
+  );
+
+  app.delete<{ Params: { groupName: string } }>('/api/routing/:groupName', async (request) =>
+    routingService.deleteRoutingGroup(scheduler, request.params.groupName)
   );
 
   // ─── Settings ──────────────────────────────────────────────────────

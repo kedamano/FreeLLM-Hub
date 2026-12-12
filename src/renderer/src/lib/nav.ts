@@ -5,6 +5,7 @@ import {
   ModelIcon,
   ProfileIcon,
   ProviderIcon,
+  RouteIcon,
   SettingsIcon,
   UsageIcon,
 } from '../components/Icons';
@@ -16,6 +17,7 @@ export type Page =
   | 'usage'
   | 'audit'
   | 'profiles'
+  | 'routing'
   | 'settings';
 
 export interface NavItem {
@@ -36,5 +38,6 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'usage', label: '用量与成本', icon: UsageIcon },
   { id: 'audit', label: '请求审计', icon: AuditIcon },
   { id: 'profiles', label: '配置档', icon: ProfileIcon },
+  { id: 'routing', label: '路由组', icon: RouteIcon },
   { id: 'settings', label: '设置', icon: SettingsIcon },
 ];

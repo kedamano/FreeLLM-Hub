@@ -77,6 +77,11 @@ export const ADMIN_ROUTE_BINDINGS: Record<IpcChannel, AdminRouteBinding> = {
   'profiles:duplicate': { method: 'POST', path: '/profiles/duplicate' },
   'profiles:reset-pool': { method: 'POST', path: '/profiles/:profileId/reset-pool' },
 
+  'routing:list': { method: 'GET', path: '/routing' },
+  'routing:create': { method: 'POST', path: '/routing' },
+  'routing:update': { method: 'PUT', path: '/routing/:groupName' },
+  'routing:delete': { method: 'DELETE', path: '/routing/:groupName' },
+
   'oauth:start': { method: 'POST', path: '/oauth/:providerId/authorize' },
   'oauth:status': { method: 'GET', path: '/oauth/flows/:state' },
   'oauth:cancel': { method: 'POST', path: '/oauth/flows/:state/cancel' },

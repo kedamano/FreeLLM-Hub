@@ -11,6 +11,8 @@ import type {
   OAuthFlowState,
   ProfileActionResult,
   ProfileView,
+  RoutingActionResult,
+  RoutingGroupView,
   ProviderDailyPoint,
   ProviderQuotaUsage,
 } from '../../shared/types/observability.js';
@@ -154,6 +156,19 @@ declare global {
           to: string
         ) => Promise<{ ok: boolean; copied?: number; error?: string }>;
         resetPool: (profileId: string) => Promise<{ ok: boolean; cleared?: number }>;
+      };
+      routing: {
+        list: () => Promise<RoutingGroupView[]>;
+        create: (input: {
+          name: string;
+          mode: string;
+          members: string[];
+        }) => Promise<RoutingActionResult>;
+        update: (
+          name: string,
+          patch: { mode?: string; members?: string[] }
+        ) => Promise<RoutingActionResult>;
+        remove: (name: string) => Promise<{ ok: boolean; error?: string }>;
       };
       oauth: {
         start: (

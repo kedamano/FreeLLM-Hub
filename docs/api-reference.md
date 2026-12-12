@@ -167,10 +167,22 @@ GET /v1/models
       "created": 1700000000,
       "owned_by": "groq",
       "provider": "groq"
+    },
+    {
+      "id": "group/daily-free",
+      "object": "model",
+      "created": 1700000000,
+      "owned_by": "routing",
+      "routing_mode": "smart",
+      "members": ["groq/llama-3.3-70b-versatile", "cloudflare/llama-3.1-8b"]
     }
   ]
 }
 ```
+
+路由组以 `group/<组名>` 的形式出现在这里，附带 `routing_mode`（组的选择模式）与
+`members`（成员列表），客户端据此知道可以填哪些组名。填了组名的请求会由调度器
+解析成一个具体成员后再转发。
 
 ### 健康检查
 
@@ -215,11 +227,12 @@ GET /health
 | GET | `/api/usage/summary`、`/api/usage/timeseries`、`/api/usage/providers/:id`、`/api/usage/recent` | 用量统计 |
 | GET/PUT | `/api/settings[/:key]` | 设置读写（凭证与网关密钥为保留前缀，不可写） |
 | GET/POST | `/api/scheduler/status`、`/api/scheduler/reset-circuit`、`/api/scheduler/reset-all-circuits` | 调度器状态与熔断复位 |
+| GET/POST/PUT/DELETE | `/api/routing[/:groupName]` | 路由组增删改查（`group/<名称>` 的成员与选路模式） |
 | GET/POST/PUT | `/api/gateway/status`、`/api/gateway/token`、`/api/gateway/generate-token`、`/api/gateway/config` | 网关状态、密钥与监听配置 |
 
 浏览器里的 UI 不用 IPC：`useIPC` 的 HTTP 客户端把每个通道翻译成 REST 调用，而**通道 → 方法 + 路径**
 的映射只写在 `src/shared/api-contract.ts` 一处（`ADMIN_ROUTE_BINDINGS` + `routeUrl()`）。
-`tests/integration/api-contract.test.ts` 会遍历全部 58 个通道逐个注入请求，只要有一条落到 404/405
+`tests/integration/api-contract.test.ts` 会遍历全部通道（数量以 `src/shared/ipc-channels.ts` 为准）逐个注入请求，只要有一条落到 404/405
 （路径改了名、方法对不上、或者忘了在服务端注册）就会失败，同时断言 preload 的 `invoke('channel')`
 与主进程的 `registerIpcHandler('channel')` 字面量集合与通道白名单完全相等。
 
@@ -266,6 +279,19 @@ GET /health
 | `scheduler:status` | - | {providers: [...]} | 调度器状态 |
 | `scheduler:reset-circuit` | providerId | {success} | 重置熔断器 |
 | `scheduler:reset-all-circuits` | - | {success} | 重置所有熔断器 |
+
+### Routing 通道
+
+| 通道 | 参数 | 返回 | 说明 |
+|------|------|------|------|
+| `routing:list` | - | RoutingGroupView[] | 列出路由组 `{name, mode, members}`，按名称排序 |
+| `routing:create` | {name, mode, members} | RoutingActionResult | 新建组；名称含空格/斜杠、成员非 `provider/model`、空成员均返回 `{ok:false, error}` |
+| `routing:update` | (name, {mode?, members?}) | RoutingActionResult | 局部更新模式或成员 |
+| `routing:delete` | name | RoutingActionResult | 删除组（不存在时 `{ok:false}`） |
+
+`mode` 取值：`smart` / `order` / `rotate` / `usage` / `pace`（见
+[docs/scheduler.md](scheduler.md) 的路由组章节）。组名即客户端可填的
+`group/<名称>`，增删改后立即生效，`/v1/models` 的广播项随之变化，无需重启网关。
 
 ### Settings 通道
 

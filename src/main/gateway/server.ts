@@ -7,6 +7,7 @@ import Fastify, {
 import cors from '@fastify/cors';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { Scheduler } from '../../scheduler/scheduler.js';
+import { ROUTING_GROUP_PREFIX, RoutingGroupStore } from '../../scheduler/routing-group.js';
 import { recordCall } from '../../usage/usage-recorder.js';
 import {
   auditRejectedRequest,
@@ -325,9 +326,17 @@ export class GatewayServer {
   private authValidator?: (token: string) => boolean;
   private lastError: string | null = null;
   private version: string;
+  /**
+   * Group *definitions* live in the settings store, so listing them never touches the
+   * scheduler — resolution is the scheduler's job and only happens on the request path.
+   * Keeping the two apart means `/v1/models` still works when the host supplies a
+   * scheduler double, and a settings read can never turn model discovery into a 500.
+   */
+  private routingGroups: RoutingGroupStore;
 
   constructor(options: GatewayServerOptions) {
     this.scheduler = options.scheduler;
+    this.routingGroups = new RoutingGroupStore();
     this.host = options.host || '127.0.0.1';
     this.port = options.port ?? 0;
     this.configuredPort = this.port;
@@ -528,6 +537,19 @@ export class GatewayServer {
           event: 'candidate.skipped',
           reason: 'models_list_skipped',
           detail: { skipped },
+        });
+      }
+
+      // Routing groups are addressable through the OpenAI `model` field, so they are
+      // listed here too — that is how a client discovers `group/<name>` at all.
+      for (const group of this.routingGroups.list()) {
+        models.push({
+          id: `${ROUTING_GROUP_PREFIX}${group.name}`,
+          object: 'model',
+          created: Date.now(),
+          owned_by: 'routing',
+          routing_mode: group.mode,
+          members: group.members,
         });
       }
 

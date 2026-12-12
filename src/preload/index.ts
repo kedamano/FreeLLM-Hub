@@ -104,6 +104,15 @@ const api = {
     resetPool: (profileId: string) => invoke('profiles:reset-pool', profileId),
   },
 
+  routing: {
+    list: () => invoke('routing:list'),
+    create: (input: { name: string; mode: string; members: string[] }) =>
+      invoke('routing:create', input),
+    update: (name: string, patch: { mode?: string; members?: string[] }) =>
+      invoke('routing:update', name, patch),
+    remove: (name: string) => invoke('routing:delete', name),
+  },
+
   oauth: {
     start: (providerId: string) => invoke('oauth:start', providerId),
     status: (state: string) => invoke('oauth:status', state),

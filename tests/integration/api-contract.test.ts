@@ -36,6 +36,7 @@ const SAMPLE_PARAMS: Record<string, string> = {
   state: 'state_01',
   key: 'gateway.port',
   index: '2',
+  groupName: 'fast-tier',
 };
 
 function sampleUrl(channel: IpcChannel): string {
@@ -148,6 +149,13 @@ vi.mock('../../src/main/services/profile-service.js', () => ({
   switchProfile: benign,
   duplicateIntoProfile: benign,
   resetProfilePool: benign,
+}));
+
+vi.mock('../../src/main/services/routing-service.js', () => ({
+  listRoutingGroups: benign,
+  createRoutingGroup: benign,
+  updateRoutingGroup: benign,
+  deleteRoutingGroup: benign,
 }));
 
 vi.mock('../../src/main/services/oauth-service.js', () => ({

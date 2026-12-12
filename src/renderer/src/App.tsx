@@ -7,6 +7,7 @@ import ModelsPage from './pages/ModelsPage';
 import UsagePage from './pages/UsagePage';
 import AuditPage from './pages/AuditPage';
 import ProfilesPage from './pages/ProfilesPage';
+import RoutingPage from './pages/RoutingPage';
 import SettingsPage from './pages/SettingsPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { pageFromPath, pathForPage } from './lib/routes';
@@ -46,6 +47,7 @@ export default function App() {
           {currentPage === 'usage' && <UsagePage />}
           {currentPage === 'audit' && <AuditPage />}
           {currentPage === 'profiles' && <ProfilesPage />}
+          {currentPage === 'routing' && <RoutingPage />}
           {currentPage === 'settings' && <SettingsPage />}
         </ErrorBoundary>
       </main>
