@@ -3,6 +3,7 @@ import type {
   ProviderModel,
   ProviderConfig,
   ProviderId,
+  GatewayResponse,
   GatewayUsage,
   GatewayToolCall,
   GatewayToolCallDelta,
@@ -325,16 +326,7 @@ export class Scheduler {
   async execute(
     request: GatewayRequest,
     options?: SchedulerOptions
-  ): Promise<{
-    content: string;
-    model: string;
-    providerId: ProviderId;
-    usage: GatewayUsage;
-    toolCalls?: GatewayToolCall[];
-    reasoningContent?: string;
-    finishReason: string;
-    durationMs: number;
-  }> {
+  ): Promise<GatewayResponse> {
     const startTime = Date.now();
     const maxRetries = options?.maxRetries ?? this.retryPolicy.getMaxRetries();
     const trace = options?.trace;
@@ -434,9 +426,11 @@ export class Scheduler {
 
         return {
           ...result,
+          requestId: request.requestId,
           model: decision.model.id,
           providerId: decision.providerId,
           durationMs: Date.now() - startTime,
+          createdAt: new Date().toISOString(),
         };
       } catch (err) {
         // The reservation was for a request that never completed; release it so

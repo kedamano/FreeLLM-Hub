@@ -48,6 +48,18 @@ import {
 } from '../security/masking.js';
 import { compressToolContent } from '../../scheduler/tool-compression.js';
 import { detectLocalResponse, type LocalResponse } from './local-responses.js';
+import { ResponseCache } from './response-cache.js';
+import {
+  filterModelVisibility,
+  parseModelVisibility,
+  resolveModelAlias,
+  type ModelVisibilityConfig,
+} from './model-visibility.js';
+import {
+  ResponsesStreamTranslator,
+  translateGatewayResponseToResponses,
+  translateResponsesRequest,
+} from './responses.js';
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '../../core/providers/request-errors.js';
 import { getAppConfig } from '../../core/config/app-config.js';
 import { readSetting } from '../../core/settings/settings-store.js';
@@ -130,6 +142,11 @@ function compressionEnabled(): boolean {
 /** On by default: narrow local answers deliberately save metered free-provider quota. */
 function localResponsesEnabled(): boolean {
   return boolSetting(readSetting('local_responses_enabled'), true);
+}
+
+/** Off by default: a cached answer saves quota but must be an explicit opt-in. */
+function responseCacheEnabled(): boolean {
+  return boolSetting(readSetting('response_cache_enabled'), false);
 }
 
 /**
@@ -370,6 +387,7 @@ export class GatewayServer {
   private authValidator?: (token: string) => boolean;
   private lastError: string | null = null;
   private version: string;
+  private readonly responseCache = new ResponseCache();
   /**
    * Group *definitions* live in the settings store, so listing them never touches the
    * scheduler — resolution is the scheduler's job and only happens on the request path.
@@ -597,7 +615,10 @@ export class GatewayServer {
         });
       }
 
-      return { object: 'list', data: models };
+      return {
+        object: 'list',
+        data: filterModelVisibility(models as Array<{ id: string }>, this.modelVisibility()),
+      };
     });
 
     this.app.get<{
@@ -766,7 +787,7 @@ export class GatewayServer {
       const gatewayRequest: GatewayRequest = {
         requestId,
         messages: gatewayMessages,
-        model: body.model,
+        model: this.resolveModelVisibility(body.model),
         taskType,
         maxTokens: body.max_tokens,
         temperature: body.temperature,
@@ -1036,6 +1057,209 @@ export class GatewayServer {
       };
     }>('/v1/embeddings', async (request, reply) => {
       return this.handleEmbeddingsRequest(request, reply);
+    });
+
+    // ─── OpenAI Responses API (/v1/responses) ─────────────────────
+    // Newer agents and SDKs speak this dialect; the gateway translates it to the
+    // existing chat scheduler rather than creating a second dispatch path.
+    this.app.post<{
+      Body: Record<string, unknown>;
+    }>('/v1/responses', async (request, reply) => {
+      const requestId = String(request.id);
+      const startTime = Date.now();
+      const routeUrl = request.routeOptions?.url ?? '/v1/responses';
+      reply.header('X-Request-Id', requestId);
+
+      let translated: ReturnType<typeof translateResponsesRequest>;
+      try {
+        translated = translateResponsesRequest(request.body ?? {}, requestId);
+      } catch (err) {
+        const message = redactSecrets(err instanceof Error ? err.message : String(err));
+        auditRejectedRequest({
+          requestId,
+          route: routeUrl,
+          method: request.method,
+          clientAddress: request.ip,
+          statusCode: 400,
+          errorCode: 'BAD_REQUEST',
+          errorMessage: message,
+          params: { dialect: 'responses' },
+        });
+        return reply.status(400).send({
+          error: { message, type: 'invalid_request_error', code: 'BAD_REQUEST' },
+        });
+      }
+
+      const gatewayRequest = translated.gateway;
+      gatewayRequest.model = this.resolveModelVisibility(gatewayRequest.model);
+      const stream = gatewayRequest.stream === true;
+      const cacheable = responseCacheEnabled()
+        && !stream
+        && (gatewayRequest.temperature ?? 0) === 0
+        && !gatewayRequest.tools?.length;
+      const cacheKey = cacheable
+        ? JSON.stringify({ ...gatewayRequest, requestId: undefined, stream: undefined })
+        : '';
+
+      if (cacheable && cacheKey) {
+        const cached = this.responseCache.get(cacheKey);
+        if (cached) {
+          recordCall({
+            requestId,
+            providerId: cached.providerId,
+            modelId: cached.model,
+            taskType: gatewayRequest.taskType,
+            status: 'success',
+            durationMs: Date.now() - startTime,
+            promptTokens: cached.usage.promptTokens,
+            completionTokens: cached.usage.completionTokens,
+            totalTokens: cached.usage.totalTokens,
+            statusCode: 200,
+            stream: false,
+            attempt: 1,
+          });
+          completeRequestAudit({
+            requestId,
+            status: 'success',
+            statusCode: 200,
+            providerId: cached.providerId,
+            modelId: cached.model,
+            attempts: 1,
+            promptTokens: cached.usage.promptTokens,
+            completionTokens: cached.usage.completionTokens,
+            totalTokens: cached.usage.totalTokens,
+            durationMs: Date.now() - startTime,
+          });
+          recordAuditEvent({
+            requestId,
+            event: 'response.cache_hit',
+            providerId: cached.providerId,
+            modelId: cached.model,
+          });
+          return reply.send(
+            translateGatewayResponseToResponses(
+              {
+                ...cached,
+                requestId,
+                createdAt: cached.createdAt,
+              },
+              cached.model,
+              `resp_${requestId}`
+            )
+          );
+        }
+      }
+
+      const maskSession = applyRequestTransforms(gatewayRequest.messages, requestId);
+      beginRequestAudit({
+        requestId,
+        route: routeUrl,
+        method: request.method,
+        stream,
+        requestedModel: gatewayRequest.model,
+        taskType: gatewayRequest.taskType,
+        clientAddress: request.ip,
+        params: {
+          messageCount: gatewayRequest.messages.length,
+          maxTokens: gatewayRequest.maxTokens,
+          temperature: gatewayRequest.temperature,
+          hasTools: Boolean(gatewayRequest.tools?.length),
+          dialect: 'responses',
+        },
+      });
+
+      const localResponse = localResponsesEnabled()
+        ? detectLocalResponse(gatewayRequest.messages, {
+            maxTokens: gatewayRequest.maxTokens,
+            hasTools: Boolean(gatewayRequest.tools?.length),
+          })
+        : null;
+      if (localResponse) {
+        const model = gatewayRequest.model ?? '';
+        recordLocalCall(requestId, gatewayRequest, model, stream, localResponse, startTime);
+        if (stream) {
+          reply.hijack();
+          const raw = reply.raw;
+          raw.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+            Connection: 'keep-alive',
+            'X-Request-Id': requestId,
+          });
+          const translator = new ResponsesStreamTranslator(`resp_${requestId}`, model);
+          raw.write(translator.push({ finishReason: 'stop', usage: localResponse.usage }));
+          raw.end();
+          return reply;
+        }
+        return reply.send(
+          translateGatewayResponseToResponses(
+            {
+              requestId,
+              model,
+              providerId: 'grok',
+              content: localResponse.text,
+              usage: localResponse.usage,
+              finishReason: 'stop',
+              durationMs: Date.now() - startTime,
+              createdAt: new Date().toISOString(),
+            },
+            model,
+            `resp_${requestId}`
+          )
+        );
+      }
+
+      const { trace, attemptCount } = createRequestTrace(requestId);
+      if (stream) {
+        return this.handleResponsesStreamRequest(
+          reply,
+          gatewayRequest,
+          startTime,
+          trace,
+          attemptCount,
+          maskSession
+        );
+      }
+
+      try {
+        const result = await this.scheduler.execute(gatewayRequest, {
+          trace,
+          timeoutMs: resolveRequestTimeoutMs(),
+        });
+        const restored = this.restoreGatewayResponse(result, maskSession);
+        if (cacheable && cacheKey) this.responseCache.set(cacheKey, restored);
+        recordCall({
+          requestId,
+          providerId: restored.providerId,
+          modelId: restored.model,
+          taskType: gatewayRequest.taskType,
+          status: 'success',
+          durationMs: Date.now() - startTime,
+          promptTokens: restored.usage.promptTokens,
+          completionTokens: restored.usage.completionTokens,
+          totalTokens: restored.usage.totalTokens,
+          statusCode: 200,
+          stream: false,
+          attempt: Math.max(1, attemptCount()),
+        });
+        completeRequestAudit({
+          requestId,
+          status: 'success',
+          statusCode: 200,
+          providerId: restored.providerId,
+          modelId: restored.model,
+          attempts: Math.max(1, attemptCount()),
+          promptTokens: restored.usage.promptTokens,
+          completionTokens: restored.usage.completionTokens,
+          totalTokens: restored.usage.totalTokens,
+          durationMs: Date.now() - startTime,
+        });
+        return reply.send(
+          translateGatewayResponseToResponses(restored, restored.model, `resp_${requestId}`)
+        );
+      } catch (err) {
+        return this.recordGatewayError(reply, err, requestId, gatewayRequest, startTime, attemptCount);
+      }
     });
   }
 
@@ -1745,6 +1969,248 @@ export class GatewayServer {
       if (desc.retryAfterSeconds) reply.header('Retry-After', String(desc.retryAfterSeconds));
       return reply.status(envelope.status).send(envelope.body);
     }
+  }
+
+  private modelVisibility(): ModelVisibilityConfig {
+    try {
+      return parseModelVisibility(readSetting('model_visibility'));
+    } catch {
+      return { hidden: [], aliases: {} };
+    }
+  }
+
+  private resolveModelVisibility(model: string | undefined): string | undefined {
+    if (!model || model.startsWith(ROUTING_GROUP_PREFIX)) return model;
+    return resolveModelAlias(model, this.modelVisibility());
+  }
+
+  private restoreGatewayResponse<T extends import('../../shared/types/index.js').GatewayResponse>(
+    result: T,
+    maskSession: MaskSession | null
+  ): T {
+    return {
+      ...result,
+      content: restoreText(result.content, maskSession),
+      ...(result.reasoningContent ? { reasoningContent: restoreText(result.reasoningContent, maskSession) } : {}),
+      ...(result.toolCalls
+        ? {
+            toolCalls: result.toolCalls.map((call) => ({
+              ...call,
+              function: {
+                ...call.function,
+                arguments: restoreText(call.function.arguments, maskSession),
+              },
+            })),
+          }
+        : {}),
+    };
+  }
+
+  private recordGatewayError(
+    reply: import('fastify').FastifyReply,
+    err: unknown,
+    requestId: string,
+    request: GatewayRequest,
+    startTime: number,
+    attemptCount: () => number
+  ) {
+    const desc = describeError(err);
+    const providerId = (extractProviderId(err) ?? 'unknown') as ProviderId;
+    const attempts = Math.max(1, attemptCount());
+    const message = redactSecrets(getSafeErrorMessage(err));
+    recordCall({
+      requestId,
+      providerId,
+      modelId: request.model ?? 'unknown',
+      taskType: request.taskType,
+      status: desc.code === 'RATE_LIMITED' ? 'rate_limited' : 'error',
+      durationMs: Date.now() - startTime,
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
+      errorMessage: message,
+      statusCode: desc.status,
+      stream: false,
+      attempt: attempts,
+    });
+    completeRequestAudit({
+      requestId,
+      status: auditStatusForError(desc),
+      statusCode: desc.status,
+      providerId,
+      modelId: request.model ?? 'unknown',
+      attempts,
+      durationMs: Date.now() - startTime,
+      errorCode: desc.code,
+      errorMessage: message,
+    });
+    if (desc.retryAfterSeconds) reply.header('Retry-After', String(desc.retryAfterSeconds));
+    return reply.status(desc.status).send({
+      error: { message, type: desc.type, code: desc.code },
+    });
+  }
+
+  private handleResponsesStreamRequest(
+    reply: import('fastify').FastifyReply,
+    request: GatewayRequest,
+    startTime: number,
+    trace: SchedulerTrace,
+    attemptCount: () => number,
+    maskSession: MaskSession | null
+  ) {
+    reply.hijack();
+    const raw = reply.raw;
+    raw.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+      'X-Request-Id': request.requestId,
+    });
+    recordAuditEvent({
+      requestId: request.requestId,
+      event: 'response.head',
+      statusCode: 200,
+      detail: { stream: true, dialect: 'responses' },
+    });
+
+    const translator = new ResponsesStreamTranslator(`resp_${request.requestId}`, request.model ?? 'auto');
+    const restorer = new ResponseRestorer(maskSession);
+    const stream = this.scheduler.executeStream(request, { trace, timeoutMs: resolveRequestTimeoutMs() });
+    let clientGone = false;
+    let closed = false;
+    let providerId: ProviderId = 'unknown';
+    let modelId = request.model ?? 'unknown';
+    let usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+    let firstTokenMs: number | null = null;
+
+    const closeStream = () => {
+      if (closed) return;
+      closed = true;
+      void Promise.resolve(stream.return(undefined as never)).catch(() => undefined);
+    };
+    raw.on('close', () => {
+      clientGone = true;
+      closeStream();
+    });
+    raw.on('error', () => {
+      clientGone = true;
+      closeStream();
+    });
+    const write = (data: string): Promise<void> =>
+      new Promise<void>((resolveWrite) => {
+        if (clientGone || raw.writableEnded) return resolveWrite();
+        if (raw.write(data)) resolveWrite();
+        else raw.once('drain', () => resolveWrite());
+      });
+
+    void (async () => {
+      try {
+        for await (const chunk of stream) {
+          if (clientGone) break;
+          if (firstTokenMs === null) firstTokenMs = Date.now() - startTime;
+          providerId = chunk.providerId ?? providerId;
+          modelId = chunk.model ?? modelId;
+          if (chunk.usage) usage = chunk.usage;
+          const restored = chunk.finishReason
+            ? restorer.pushFinalChunk(chunk)
+            : restorer.pushChunk(chunk);
+          const output = translator.push(restored);
+          if (output) await write(output);
+        }
+      } catch (err) {
+        const desc = describeError(err);
+        providerId = (extractProviderId(err) ?? providerId) as ProviderId;
+        const message = redactSecrets(getSafeErrorMessage(err));
+        const output = translator.fail(desc.code, message);
+        if (output && !clientGone) await write(output);
+        this.recordStreamOutcome({
+          requestId: request.requestId,
+          request,
+          providerId,
+          modelId,
+          usage,
+          startTime,
+          attemptCount,
+          firstTokenMs,
+          clientGone,
+          status: auditStatusForError(desc),
+          statusCode: desc.status,
+          errorCode: desc.code,
+          errorMessage: message,
+        });
+        return;
+      } finally {
+        closeStream();
+        if (!raw.writableEnded && !raw.destroyed) raw.end();
+      }
+
+      if (!translator.isFinished() && !clientGone) {
+        await write(translator.fail('upstream_error', '上游流在完成前结束'));
+      }
+      this.recordStreamOutcome({
+        requestId: request.requestId,
+        request,
+        providerId,
+        modelId,
+        usage,
+        startTime,
+        attemptCount,
+        firstTokenMs,
+        clientGone,
+        status: clientGone ? 'aborted' : 'success',
+        statusCode: 200,
+        errorCode: clientGone ? 'CLIENT_DISCONNECTED' : undefined,
+        errorMessage: clientGone ? 'Client disconnected before completion' : undefined,
+      });
+    })();
+    return reply;
+  }
+
+  private recordStreamOutcome(input: {
+    requestId: string;
+    request: GatewayRequest;
+    providerId: ProviderId;
+    modelId: string;
+    usage: import('../../shared/types/index.js').GatewayUsage;
+    startTime: number;
+    attemptCount: () => number;
+    firstTokenMs: number | null;
+    clientGone: boolean;
+    status: AuditStatus;
+    statusCode: number;
+    errorCode?: string;
+    errorMessage?: string;
+  }): void {
+    recordCall({
+      requestId: input.requestId,
+      providerId: input.providerId,
+      modelId: input.modelId,
+      taskType: input.request.taskType,
+      status: input.clientGone ? 'error' : input.status === 'success' ? 'success' : 'error',
+      durationMs: Date.now() - input.startTime,
+      promptTokens: input.usage.promptTokens,
+      completionTokens: input.usage.completionTokens,
+      totalTokens: input.usage.totalTokens,
+      errorMessage: input.errorMessage,
+      statusCode: input.statusCode,
+      stream: true,
+      attempt: Math.max(1, input.attemptCount()),
+    });
+    completeRequestAudit({
+      requestId: input.requestId,
+      status: input.clientGone ? 'aborted' : input.status,
+      statusCode: input.statusCode,
+      providerId: input.providerId,
+      modelId: input.modelId,
+      attempts: Math.max(1, input.attemptCount()),
+      promptTokens: input.usage.promptTokens,
+      completionTokens: input.usage.completionTokens,
+      totalTokens: input.usage.totalTokens,
+      durationMs: Date.now() - input.startTime,
+      timeToFirstTokenMs: input.firstTokenMs ?? undefined,
+      errorCode: input.errorCode,
+      errorMessage: input.errorMessage,
+    });
   }
 
   /**

@@ -18,6 +18,8 @@ export const EDITABLE_SETTINGS_KEYS = new Set<string>([
   'privacy_masking_enabled',
   'tool_compression_enabled',
   'local_responses_enabled',
+  'response_cache_enabled',
+  'model_visibility',
 ]);
 
 export const RESERVED_PREFIXES = [
