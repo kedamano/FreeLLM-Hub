@@ -322,6 +322,16 @@ export const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 7,
+    name: 'token-breakdown',
+    up: (db) => {
+      addColumnIfMissing(db, 'call_logs', 'cached_tokens', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'call_logs', 'reasoning_tokens', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'request_audit', 'cached_tokens', 'INTEGER NOT NULL DEFAULT 0');
+      addColumnIfMissing(db, 'request_audit', 'reasoning_tokens', 'INTEGER NOT NULL DEFAULT 0');
+    },
+  },
 ];
 
 export const CURRENT_SCHEMA_VERSION = MIGRATIONS.reduce(

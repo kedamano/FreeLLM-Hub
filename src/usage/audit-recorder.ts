@@ -78,6 +78,8 @@ export interface CompleteAuditInput {
   attempts?: number;
   promptTokens?: number;
   completionTokens?: number;
+  cachedPromptTokens?: number;
+  reasoningTokens?: number;
   totalTokens?: number;
   durationMs?: number;
   timeToFirstTokenMs?: number;
@@ -106,6 +108,8 @@ interface AuditRow {
   attempts: number | null;
   prompt_tokens: number | null;
   completion_tokens: number | null;
+  cached_tokens?: number | null;
+  reasoning_tokens?: number | null;
   total_tokens: number | null;
   time_to_first_token_ms: number | null;
   error_code: string | null;
@@ -154,6 +158,8 @@ function mapAuditRow(row: AuditRow): RequestAuditRecord {
     attempts: Number(row.attempts ?? 0),
     promptTokens: Number(row.prompt_tokens ?? 0),
     completionTokens: Number(row.completion_tokens ?? 0),
+    cachedPromptTokens: Number(row.cached_tokens ?? 0),
+    reasoningTokens: Number(row.reasoning_tokens ?? 0),
     totalTokens: Number(row.total_tokens ?? 0),
     timeToFirstTokenMs: row.time_to_first_token_ms === null ? null : Number(row.time_to_first_token_ms),
     errorCode: row.error_code,
@@ -287,6 +293,8 @@ const UPDATE_AUDIT_SQL = `
     attempts = COALESCE(?, attempts),
     prompt_tokens = COALESCE(?, prompt_tokens),
     completion_tokens = COALESCE(?, completion_tokens),
+    cached_tokens = COALESCE(?, cached_tokens),
+    reasoning_tokens = COALESCE(?, reasoning_tokens),
     total_tokens = COALESCE(?, total_tokens),
     time_to_first_token_ms = COALESCE(?, time_to_first_token_ms),
     error_code = COALESCE(?, error_code),
@@ -311,6 +319,8 @@ export function completeRequestAudit(input: CompleteAuditInput): boolean {
         input.attempts ?? null,
         input.promptTokens ?? null,
         input.completionTokens ?? null,
+        input.cachedPromptTokens ?? null,
+        input.reasoningTokens ?? null,
         input.totalTokens ?? null,
         input.timeToFirstTokenMs ?? null,
         input.errorCode ?? null,

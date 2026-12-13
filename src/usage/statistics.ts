@@ -238,6 +238,8 @@ export function getCostSummary(
               SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as successful,
               COALESCE(SUM(prompt_tokens), 0) as prompt_tokens,
               COALESCE(SUM(completion_tokens), 0) as completion_tokens,
+              COALESCE(SUM(cached_tokens), 0) as cached_tokens,
+              COALESCE(SUM(reasoning_tokens), 0) as reasoning_tokens,
               COALESCE(SUM(cost_usd), 0) as cost,
               COALESCE(SUM(reference_cost_usd), 0) as reference_cost,
               COALESCE(SUM(saved_cost_usd), 0) as saved
@@ -248,6 +250,8 @@ export function getCostSummary(
     successful: number | null;
     prompt_tokens: number;
     completion_tokens: number;
+    cached_tokens: number;
+    reasoning_tokens: number;
     cost: number;
     reference_cost: number;
     saved: number;
@@ -367,6 +371,8 @@ export function getCostSummary(
     tokens,
     promptTokens: totals.prompt_tokens,
     completionTokens: totals.completion_tokens,
+    cachedPromptTokens: Number(totals.cached_tokens ?? 0),
+    reasoningTokens: Number(totals.reasoning_tokens ?? 0),
     costUsd: Number(totals.cost ?? 0),
     referenceCostUsd: Number(totals.reference_cost ?? 0),
     savedCostUsd: Number(totals.saved ?? 0),

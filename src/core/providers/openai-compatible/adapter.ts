@@ -64,6 +64,14 @@ export interface OAuthTokenSource {
   status(): OAuthTokenStatus;
 }
 
+interface OpenAiUsagePayload {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  total_tokens?: number;
+  prompt_tokens_details?: { cached_tokens?: number };
+  completion_tokens_details?: { reasoning_tokens?: number };
+}
+
 const BASE_URL_FIELD: ProviderConfigField = {
   key: 'baseUrl',
   label: 'Base URL',
@@ -87,6 +95,23 @@ const PROXY_FIELD: ProviderConfigField = {
  */
 function pickReasoning(primary?: string, fallback?: string): string | undefined {
   return primary || fallback || undefined;
+}
+
+function mapOpenAiUsage(
+  payload: OpenAiUsagePayload | undefined,
+  fallbackPromptTokens = 0,
+  fallbackCompletionTokens = 0
+): GatewayUsage {
+  const usage: GatewayUsage = {
+    promptTokens: payload?.prompt_tokens || fallbackPromptTokens,
+    completionTokens: payload?.completion_tokens || fallbackCompletionTokens,
+    totalTokens: payload?.total_tokens || 0,
+  };
+  const cachedPromptTokens = payload?.prompt_tokens_details?.cached_tokens;
+  const reasoningTokens = payload?.completion_tokens_details?.reasoning_tokens;
+  if (cachedPromptTokens) usage.cachedPromptTokens = cachedPromptTokens;
+  if (reasoningTokens) usage.reasoningTokens = reasoningTokens;
+  return usage;
 }
 
 export class OpenAICompatibleAdapter implements ProviderAdapter {
@@ -427,7 +452,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
         };
         finish_reason?: string;
       }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+      usage?: OpenAiUsagePayload;
     };
 
     const choice = result.choices?.[0];
@@ -439,12 +464,11 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       content,
       ...(toolCalls?.length ? { toolCalls } : {}),
       ...(reasoningContent ? { reasoningContent } : {}),
-      usage: {
-        promptTokens: result.usage?.prompt_tokens || estimateTokenCount(JSON.stringify(messages)),
-        completionTokens:
-          result.usage?.completion_tokens || estimateTokenCount(content + (reasoningContent || '')),
-        totalTokens: result.usage?.total_tokens || 0,
-      },
+      usage: mapOpenAiUsage(
+        result.usage,
+        estimateTokenCount(JSON.stringify(messages)),
+        estimateTokenCount(content + (reasoningContent || ''))
+      ),
       finishReason: choice?.finish_reason || (toolCalls?.length ? 'tool_calls' : 'stop'),
     };
   }
@@ -507,7 +531,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
           };
           finish_reason?: string;
         }>;
-        usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+        usage?: OpenAiUsagePayload;
       };
 
       const choice = parsed.choices?.[0];
@@ -518,13 +542,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       if (reasoningContent) chunk.reasoningContent = reasoningContent;
       if (choice?.message?.tool_calls?.length) chunk.toolCalls = choice.message.tool_calls as StreamChunk['toolCalls'];
       chunk.finishReason = choice?.finish_reason || (choice?.message?.tool_calls?.length ? 'tool_calls' : 'stop');
-      if (parsed.usage) {
-        chunk.usage = {
-          promptTokens: parsed.usage.prompt_tokens || 0,
-          completionTokens: parsed.usage.completion_tokens || 0,
-          totalTokens: parsed.usage.total_tokens || 0,
-        };
-      }
+      if (parsed.usage) chunk.usage = mapOpenAiUsage(parsed.usage);
       reader.releaseLock();
       yield chunk;
       return;
@@ -552,7 +570,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
                 };
                 finish_reason?: string;
               }>;
-              usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+              usage?: OpenAiUsagePayload;
             };
             const chunk: StreamChunk = {};
             const choice = parsed.choices?.[0];
@@ -561,13 +579,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
               chunk.reasoningContent = pickReasoning(choice.delta.reasoning_content, choice.delta.reasoning);
             }
             if (choice?.finish_reason) chunk.finishReason = choice.finish_reason;
-            if (parsed.usage) {
-              chunk.usage = {
-                promptTokens: parsed.usage.prompt_tokens || 0,
-                completionTokens: parsed.usage.completion_tokens || 0,
-                totalTokens: parsed.usage.total_tokens || 0,
-              };
-            }
+            if (parsed.usage) chunk.usage = mapOpenAiUsage(parsed.usage);
             if (choice?.delta?.tool_calls) chunk.toolCalls = choice.delta.tool_calls as StreamChunk['toolCalls'];
             // Reasoning models emit a delta per token with nothing in it but role and
             // empties; forwarding those multiplies SSE frames on the wire for no payload.
@@ -621,7 +633,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     const payload = (await response.json()) as {
       model?: string;
       data?: Array<{ index?: number; embedding: number[] | string }>;
-      usage?: { prompt_tokens?: number; total_tokens?: number };
+      usage?: OpenAiUsagePayload;
     };
     const data = (payload.data ?? []).map((entry, index) => ({
       index: entry.index ?? index,

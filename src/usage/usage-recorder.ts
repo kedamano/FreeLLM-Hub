@@ -14,6 +14,8 @@ export interface CallRecord {
   durationMs: number;
   promptTokens: number;
   completionTokens: number;
+  cachedPromptTokens?: number;
+  reasoningTokens?: number;
   errorMessage?: string;
   /** HTTP status returned to the client, for correlation with the audit trail. */
   statusCode?: number;
@@ -32,9 +34,9 @@ export interface CallRecord {
 const INSERT_CALL_LOG_SQL = `
   INSERT INTO call_logs (
     id, request_id, timestamp, provider_id, model_id, task_type, status, duration_ms,
-    prompt_tokens, completion_tokens, error_message, profile_id, status_code, stream,
+    prompt_tokens, completion_tokens, cached_tokens, reasoning_tokens, error_message, profile_id, status_code, stream,
     total_tokens, attempt, cost_usd, reference_cost_usd, saved_cost_usd, pricing_type, currency
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `;
 
 export function recordCall(record: CallRecord): void {
@@ -58,6 +60,8 @@ export function recordCall(record: CallRecord): void {
     durationMs: record.durationMs,
     promptTokens: record.promptTokens,
     completionTokens: record.completionTokens,
+    cachedPromptTokens: record.cachedPromptTokens,
+    reasoningTokens: record.reasoningTokens,
     errorMessage: record.errorMessage,
     totalTokens,
     profileId: record.profileId ?? getActiveProfileId(),
@@ -83,6 +87,8 @@ export function recordCall(record: CallRecord): void {
       log.durationMs,
       log.promptTokens,
       log.completionTokens,
+      log.cachedPromptTokens ?? 0,
+      log.reasoningTokens ?? 0,
       log.errorMessage || null,
       log.profileId ?? null,
       log.statusCode ?? null,
@@ -109,6 +115,8 @@ export interface CallLogRow {
   duration_ms: number | null;
   prompt_tokens: number | null;
   completion_tokens: number | null;
+  cached_tokens?: number | null;
+  reasoning_tokens?: number | null;
   error_message: string | null;
   profile_id?: string | null;
   status_code?: number | null;
@@ -136,6 +144,8 @@ export function mapCallLogRow(row: CallLogRow): CallLog {
     durationMs: Number(row.duration_ms ?? 0),
     promptTokens: Number(row.prompt_tokens ?? 0),
     completionTokens: Number(row.completion_tokens ?? 0),
+    cachedPromptTokens: Number(row.cached_tokens ?? 0),
+    reasoningTokens: Number(row.reasoning_tokens ?? 0),
     errorMessage: row.error_message ?? undefined,
     totalTokens: Number(row.total_tokens ?? (Number(row.prompt_tokens ?? 0) + Number(row.completion_tokens ?? 0))),
     profileId: row.profile_id ?? 'default',

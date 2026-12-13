@@ -164,7 +164,7 @@ export default function UsagePage() {
           <StatCard
             label="Token 用量"
             value={formatTokens(cost.tokens)}
-            hint={`输入 ${formatTokens(cost.promptTokens)} · 输出 ${formatTokens(cost.completionTokens)}`}
+            hint={`输入 ${formatTokens(cost.promptTokens)} · 缓存 ${formatTokens(cost.cachedPromptTokens)} · 推理 ${formatTokens(cost.reasoningTokens)} · 输出 ${formatTokens(cost.completionTokens)}`}
           />
           <StatCard
             label="实际成本"

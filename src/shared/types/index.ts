@@ -183,6 +183,8 @@ export interface GatewayUsage {
   promptTokens: number;
   completionTokens: number;
   totalTokens: number;
+  cachedPromptTokens?: number;
+  reasoningTokens?: number;
 }
 
 export interface SchedulerDecision {
@@ -205,6 +207,8 @@ export interface CallLog {
   durationMs: number;
   promptTokens: number;
   completionTokens: number;
+  cachedPromptTokens?: number;
+  reasoningTokens?: number;
   errorMessage?: string;
   totalTokens?: number;
   profileId?: string;

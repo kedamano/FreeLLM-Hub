@@ -223,6 +223,8 @@ function recordLocalCall(
     durationMs: Date.now() - startTime,
     promptTokens: response.usage.promptTokens,
     completionTokens: response.usage.completionTokens,
+    ...(response.usage.cachedPromptTokens ? { cachedPromptTokens: response.usage.cachedPromptTokens } : {}),
+    ...(response.usage.reasoningTokens ? { reasoningTokens: response.usage.reasoningTokens } : {}),
     totalTokens: response.usage.totalTokens,
     statusCode: 200,
     stream,
@@ -238,6 +240,8 @@ function recordLocalCall(
     attempts: 1,
     promptTokens: response.usage.promptTokens,
     completionTokens: response.usage.completionTokens,
+    ...(response.usage.cachedPromptTokens ? { cachedPromptTokens: response.usage.cachedPromptTokens } : {}),
+    ...(response.usage.reasoningTokens ? { reasoningTokens: response.usage.reasoningTokens } : {}),
     totalTokens: response.usage.totalTokens,
     durationMs: Date.now() - startTime,
   });
@@ -1113,6 +1117,8 @@ export class GatewayServer {
             durationMs: Date.now() - startTime,
             promptTokens: cached.usage.promptTokens,
             completionTokens: cached.usage.completionTokens,
+            ...(cached.usage.cachedPromptTokens ? { cachedPromptTokens: cached.usage.cachedPromptTokens } : {}),
+            ...(cached.usage.reasoningTokens ? { reasoningTokens: cached.usage.reasoningTokens } : {}),
             totalTokens: cached.usage.totalTokens,
             statusCode: 200,
             stream: false,
@@ -1127,6 +1133,8 @@ export class GatewayServer {
             attempts: 1,
             promptTokens: cached.usage.promptTokens,
             completionTokens: cached.usage.completionTokens,
+            ...(cached.usage.cachedPromptTokens ? { cachedPromptTokens: cached.usage.cachedPromptTokens } : {}),
+            ...(cached.usage.reasoningTokens ? { reasoningTokens: cached.usage.reasoningTokens } : {}),
             totalTokens: cached.usage.totalTokens,
             durationMs: Date.now() - startTime,
           });
@@ -1237,6 +1245,8 @@ export class GatewayServer {
           durationMs: Date.now() - startTime,
           promptTokens: restored.usage.promptTokens,
           completionTokens: restored.usage.completionTokens,
+          ...(restored.usage.cachedPromptTokens ? { cachedPromptTokens: restored.usage.cachedPromptTokens } : {}),
+          ...(restored.usage.reasoningTokens ? { reasoningTokens: restored.usage.reasoningTokens } : {}),
           totalTokens: restored.usage.totalTokens,
           statusCode: 200,
           stream: false,
@@ -1251,6 +1261,8 @@ export class GatewayServer {
           attempts: Math.max(1, attemptCount()),
           promptTokens: restored.usage.promptTokens,
           completionTokens: restored.usage.completionTokens,
+          ...(restored.usage.cachedPromptTokens ? { cachedPromptTokens: restored.usage.cachedPromptTokens } : {}),
+          ...(restored.usage.reasoningTokens ? { reasoningTokens: restored.usage.reasoningTokens } : {}),
           totalTokens: restored.usage.totalTokens,
           durationMs: Date.now() - startTime,
         });
@@ -1340,6 +1352,9 @@ export class GatewayServer {
         status: 'rejected',
         statusCode: 404,
         attempts: 0,
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
         durationMs: Date.now() - startTime,
         errorCode: 'MODEL_NOT_FOUND',
         errorMessage: '没有可用的 embedding 服务商：确认服务商已启用且实现了 embeddings',
@@ -1379,6 +1394,8 @@ export class GatewayServer {
           status: 'success',
           durationMs: Date.now() - startedAt,
           promptTokens: result.usage.promptTokens,
+          ...(result.usage.cachedPromptTokens ? { cachedPromptTokens: result.usage.cachedPromptTokens } : {}),
+          ...(result.usage.reasoningTokens ? { reasoningTokens: result.usage.reasoningTokens } : {}),
           completionTokens: 0,
           totalTokens: result.usage.totalTokens,
           statusCode: 200,
@@ -1393,6 +1410,8 @@ export class GatewayServer {
           modelId: result.model || model,
           attempts: attempt,
           promptTokens: result.usage.promptTokens,
+          ...(result.usage.cachedPromptTokens ? { cachedPromptTokens: result.usage.cachedPromptTokens } : {}),
+          ...(result.usage.reasoningTokens ? { reasoningTokens: result.usage.reasoningTokens } : {}),
           completionTokens: 0,
           totalTokens: result.usage.totalTokens,
           durationMs: Date.now() - startedAt,
@@ -1440,6 +1459,9 @@ export class GatewayServer {
       status: 'error',
       statusCode: 502,
       attempts: attempt,
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
       durationMs: Date.now() - startTime,
       errorCode: 'ALL_FAILED',
       errorMessage: redactSecrets(failures.map((f) => `${f.providerId}: ${f.error}`).join(' | ').slice(0, 400)),
@@ -1477,6 +1499,8 @@ export class GatewayServer {
         durationMs: result.durationMs,
         promptTokens: result.usage.promptTokens,
         completionTokens: result.usage.completionTokens,
+        ...(result.usage.cachedPromptTokens ? { cachedPromptTokens: result.usage.cachedPromptTokens } : {}),
+        ...(result.usage.reasoningTokens ? { reasoningTokens: result.usage.reasoningTokens } : {}),
         totalTokens: result.usage.totalTokens,
         statusCode: 200,
         stream: false,
@@ -1492,6 +1516,8 @@ export class GatewayServer {
         attempts: Math.max(1, attemptCount()),
         promptTokens: result.usage.promptTokens,
         completionTokens: result.usage.completionTokens,
+        ...(result.usage.cachedPromptTokens ? { cachedPromptTokens: result.usage.cachedPromptTokens } : {}),
+        ...(result.usage.reasoningTokens ? { reasoningTokens: result.usage.reasoningTokens } : {}),
         totalTokens: result.usage.totalTokens,
         durationMs: Date.now() - startTime,
       });
@@ -1563,6 +1589,9 @@ export class GatewayServer {
         providerId,
         modelId: request.model ?? 'unknown',
         attempts,
+        promptTokens: 0,
+        completionTokens: 0,
+        totalTokens: 0,
         durationMs: Date.now() - startTime,
         errorCode: desc.code,
         errorMessage: message,
@@ -1660,7 +1689,7 @@ export class GatewayServer {
       let providerId: ProviderId = 'unknown';
       let modelId = request.model ?? 'unknown';
       let finishReason = 'stop';
-      let usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+      let usage: import('../../shared/types/index.js').GatewayUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
       let chunkCount = 0;
       let firstTokenMs: number | null = null;
       let sentRole = false;
@@ -1778,6 +1807,8 @@ export class GatewayServer {
           durationMs: Date.now() - startTime,
           promptTokens: usage.promptTokens,
           completionTokens: usage.completionTokens,
+          ...(usage.cachedPromptTokens ? { cachedPromptTokens: usage.cachedPromptTokens } : {}),
+          ...(usage.reasoningTokens ? { reasoningTokens: usage.reasoningTokens } : {}),
           totalTokens: usage.totalTokens,
           errorMessage: clientGone ? 'Client disconnected before completion' : undefined,
           statusCode: 200,
@@ -1794,6 +1825,8 @@ export class GatewayServer {
           attempts: Math.max(1, attemptCount()),
           promptTokens: usage.promptTokens,
           completionTokens: usage.completionTokens,
+          ...(usage.cachedPromptTokens ? { cachedPromptTokens: usage.cachedPromptTokens } : {}),
+          ...(usage.reasoningTokens ? { reasoningTokens: usage.reasoningTokens } : {}),
           totalTokens: usage.totalTokens,
           durationMs: Date.now() - startTime,
           timeToFirstTokenMs: firstTokenMs ?? undefined,
@@ -1814,6 +1847,8 @@ export class GatewayServer {
           durationMs: Date.now() - startTime,
           promptTokens: usage.promptTokens,
           completionTokens: usage.completionTokens,
+          ...(usage.cachedPromptTokens ? { cachedPromptTokens: usage.cachedPromptTokens } : {}),
+          ...(usage.reasoningTokens ? { reasoningTokens: usage.reasoningTokens } : {}),
           totalTokens: usage.totalTokens,
           errorMessage: message,
           // Once the SSE head is out the client-visible status stays 200; the audit
@@ -1832,6 +1867,8 @@ export class GatewayServer {
           attempts,
           promptTokens: usage.promptTokens,
           completionTokens: usage.completionTokens,
+          ...(usage.cachedPromptTokens ? { cachedPromptTokens: usage.cachedPromptTokens } : {}),
+          ...(usage.reasoningTokens ? { reasoningTokens: usage.reasoningTokens } : {}),
           totalTokens: usage.totalTokens,
           durationMs: Date.now() - startTime,
           timeToFirstTokenMs: firstTokenMs ?? undefined,
@@ -1889,6 +1926,8 @@ export class GatewayServer {
         durationMs: result.durationMs,
         promptTokens: result.usage.promptTokens,
         completionTokens: result.usage.completionTokens,
+        ...(result.usage.cachedPromptTokens ? { cachedPromptTokens: result.usage.cachedPromptTokens } : {}),
+        ...(result.usage.reasoningTokens ? { reasoningTokens: result.usage.reasoningTokens } : {}),
         totalTokens: result.usage.totalTokens,
         statusCode: 200,
         stream: false,
@@ -1904,6 +1943,8 @@ export class GatewayServer {
         attempts: Math.max(1, attemptCount()),
         promptTokens: result.usage.promptTokens,
         completionTokens: result.usage.completionTokens,
+        ...(result.usage.cachedPromptTokens ? { cachedPromptTokens: result.usage.cachedPromptTokens } : {}),
+        ...(result.usage.reasoningTokens ? { reasoningTokens: result.usage.reasoningTokens } : {}),
         totalTokens: result.usage.totalTokens,
         durationMs: Date.now() - startTime,
       });
@@ -1960,6 +2001,8 @@ export class GatewayServer {
         providerId,
         modelId: request.model ?? 'unknown',
         attempts,
+        promptTokens: 0,
+        completionTokens: 0,
         durationMs: Date.now() - startTime,
         errorCode: desc.code,
         errorMessage: message,
@@ -2040,6 +2083,9 @@ export class GatewayServer {
       providerId,
       modelId: request.model ?? 'unknown',
       attempts,
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0,
       durationMs: Date.now() - startTime,
       errorCode: desc.code,
       errorMessage: message,
@@ -2080,7 +2126,7 @@ export class GatewayServer {
     let closed = false;
     let providerId: ProviderId = 'unknown';
     let modelId = request.model ?? 'unknown';
-    let usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+    let usage: import('../../shared/types/index.js').GatewayUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
     let firstTokenMs: number | null = null;
 
     const closeStream = () => {
@@ -2190,6 +2236,8 @@ export class GatewayServer {
       durationMs: Date.now() - input.startTime,
       promptTokens: input.usage.promptTokens,
       completionTokens: input.usage.completionTokens,
+      ...(input.usage.cachedPromptTokens ? { cachedPromptTokens: input.usage.cachedPromptTokens } : {}),
+      ...(input.usage.reasoningTokens ? { reasoningTokens: input.usage.reasoningTokens } : {}),
       totalTokens: input.usage.totalTokens,
       errorMessage: input.errorMessage,
       statusCode: input.statusCode,
@@ -2205,6 +2253,8 @@ export class GatewayServer {
       attempts: Math.max(1, input.attemptCount()),
       promptTokens: input.usage.promptTokens,
       completionTokens: input.usage.completionTokens,
+      ...(input.usage.cachedPromptTokens ? { cachedPromptTokens: input.usage.cachedPromptTokens } : {}),
+      ...(input.usage.reasoningTokens ? { reasoningTokens: input.usage.reasoningTokens } : {}),
       totalTokens: input.usage.totalTokens,
       durationMs: Date.now() - input.startTime,
       timeToFirstTokenMs: input.firstTokenMs ?? undefined,
@@ -2281,7 +2331,7 @@ export class GatewayServer {
     void (async () => {
       let providerId: ProviderId = 'unknown';
       let modelId = request.model ?? 'unknown';
-      let usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+      let usage: import('../../shared/types/index.js').GatewayUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
       let firstTokenMs: number | null = null;
 
       try {
@@ -2336,6 +2386,8 @@ export class GatewayServer {
           durationMs: Date.now() - startTime,
           promptTokens: usage.promptTokens,
           completionTokens: usage.completionTokens,
+          ...(usage.cachedPromptTokens ? { cachedPromptTokens: usage.cachedPromptTokens } : {}),
+          ...(usage.reasoningTokens ? { reasoningTokens: usage.reasoningTokens } : {}),
           totalTokens: usage.totalTokens,
           errorMessage: clientGone ? 'Client disconnected before completion' : undefined,
           statusCode: 200,
@@ -2352,6 +2404,8 @@ export class GatewayServer {
           attempts: Math.max(1, attemptCount()),
           promptTokens: usage.promptTokens,
           completionTokens: usage.completionTokens,
+          ...(usage.cachedPromptTokens ? { cachedPromptTokens: usage.cachedPromptTokens } : {}),
+          ...(usage.reasoningTokens ? { reasoningTokens: usage.reasoningTokens } : {}),
           totalTokens: usage.totalTokens,
           durationMs: Date.now() - startTime,
           timeToFirstTokenMs: firstTokenMs ?? undefined,
@@ -2373,6 +2427,8 @@ export class GatewayServer {
           durationMs: Date.now() - startTime,
           promptTokens: usage.promptTokens,
           completionTokens: usage.completionTokens,
+          ...(usage.cachedPromptTokens ? { cachedPromptTokens: usage.cachedPromptTokens } : {}),
+          ...(usage.reasoningTokens ? { reasoningTokens: usage.reasoningTokens } : {}),
           totalTokens: usage.totalTokens,
           errorMessage: message,
           statusCode: desc.status,
@@ -2386,6 +2442,11 @@ export class GatewayServer {
           providerId,
           modelId,
           attempts,
+          promptTokens: usage.promptTokens,
+          completionTokens: usage.completionTokens,
+          ...(usage.cachedPromptTokens ? { cachedPromptTokens: usage.cachedPromptTokens } : {}),
+          ...(usage.reasoningTokens ? { reasoningTokens: usage.reasoningTokens } : {}),
+          totalTokens: usage.totalTokens,
           durationMs: Date.now() - startTime,
           timeToFirstTokenMs: firstTokenMs ?? undefined,
           errorCode: desc.code,

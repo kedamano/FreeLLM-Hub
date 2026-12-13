@@ -67,6 +67,8 @@ export interface RequestAuditRecord {
   attempts: number;
   promptTokens: number;
   completionTokens: number;
+  cachedPromptTokens: number;
+  reasoningTokens: number;
   totalTokens: number;
   timeToFirstTokenMs: number | null;
   errorCode: string | null;
@@ -158,6 +160,8 @@ export interface CostSummary {
   tokens: number;
   promptTokens: number;
   completionTokens: number;
+  cachedPromptTokens: number;
+  reasoningTokens: number;
   costUsd: number;
   referenceCostUsd: number;
   savedCostUsd: number;

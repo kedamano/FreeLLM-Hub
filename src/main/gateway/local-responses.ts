@@ -1,4 +1,5 @@
 import type { GatewayMessage } from '../../shared/types/index.js';
+import type { GatewayUsage } from '../../shared/types/index.js';
 import { contentToText } from '../../shared/utils/content.js';
 
 export type LocalResponseKind = 'quota' | 'prefix' | 'title' | 'suggestion' | 'filepath';
@@ -6,7 +7,10 @@ export type LocalResponseKind = 'quota' | 'prefix' | 'title' | 'suggestion' | 'f
 export interface LocalResponse {
   kind: LocalResponseKind;
   text: string;
-  usage: { promptTokens: number; completionTokens: number; totalTokens: number };
+  usage: Pick<
+    GatewayUsage,
+    'promptTokens' | 'completionTokens' | 'totalTokens' | 'cachedPromptTokens' | 'reasoningTokens'
+  >;
 }
 
 /** Commands where the second word names the operation, so both words form the prefix. */
