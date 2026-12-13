@@ -17,6 +17,7 @@ import { oauthTokenSourceFor } from './services/oauth-service.js';
 import { getUpdateService, type UpdateState } from './services/update-service.js';
 import { getAppConfig } from '../core/config/app-config.js';
 import { HealthProbe } from '../scheduler/health-probe.js';
+import { getHealthStore } from '../scheduler/health-store.js';
 import { notify as systemNotify } from './services/update-service.js';
 import { startBudgetChecks } from '../usage/budget-service.js';
 import { getActiveProfileId } from '../core/settings/profile-store.js';
@@ -134,6 +135,7 @@ export class AppLifecycle {
           systemNotify('服务商已恢复', `${name} 探活恢复正常`);
         }
       },
+      onResult: (result) => getHealthStore().record(result),
     });
     this.disposeHealthProbe = probe.start();
   }

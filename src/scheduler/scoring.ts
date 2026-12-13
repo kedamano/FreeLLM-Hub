@@ -23,6 +23,7 @@ export interface ModelScoreContext {
   requiredCapabilities?: ModelCapability[];
   providerSuccessRates: Map<string, number>;
   providerLatencies: Map<string, number>;
+  providerProbeHealth?: Map<string, { ok: boolean; latencyMs: number; consecutiveFailures: number }>;
 }
 
 export function scoreModel(
@@ -35,7 +36,8 @@ export function scoreModel(
   const pricingScore = scorePricing(model.pricing.type);
   score += pricingScore * weights.freeBonus;
 
-  const latency = context.providerLatencies.get(model.providerId) || 500;
+  const probeHealth = context.providerProbeHealth?.get(model.providerId);
+  const latency = probeHealth?.latencyMs || context.providerLatencies.get(model.providerId) || 500;
   if (latency < 200) score += weights.speedBonus;
   else if (latency < 500) score += weights.speedBonus * 0.7;
   else if (latency < 1000) score += weights.speedBonus * 0.4;
@@ -56,6 +58,10 @@ export function scoreModel(
 
   const successRate = context.providerSuccessRates.get(model.providerId) ?? 0.95;
   score += successRate * weights.successRate;
+
+  if (probeHealth && !probeHealth.ok) {
+    score -= weights.successRate * (2 + Math.min(3, probeHealth.consecutiveFailures));
+  }
 
   if (model.pricing.type === 'paid') {
     score -= weights.costPenalty * 2;

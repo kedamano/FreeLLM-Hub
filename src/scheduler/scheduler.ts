@@ -11,6 +11,8 @@ import type {
 } from '../shared/types/index.js';
 import type { ProviderAdapter } from '../core/providers/contracts.js';
 import { RateLimiter } from './rate-limiter.js';
+import { trimMessagesForContext } from './context-trimmer.js';
+import { getHealthStore } from './health-store.js';
 import { CircuitBreaker } from './circuit-breaker.js';
 import { filterCandidates } from './candidate-filter.js';
 import { rankModels, type ModelScoreContext } from './scoring.js';
@@ -201,6 +203,7 @@ export class Scheduler {
       requiredCapabilities: route.minCapabilities,
       providerSuccessRates: this.providerSuccessRates,
       providerLatencies: this.providerLatencies,
+      providerProbeHealth: getHealthStore().snapshot(),
     };
 
     const ranked = rankModels(candidates, scoreContext);
@@ -388,6 +391,26 @@ export class Scheduler {
         responseFormat: request.responseFormat,
       };
 
+      const trimmedContext = trimMessagesForContext(
+        request.messages,
+        decision.model.capabilities.contextWindow,
+        chatOptions.maxTokens ?? decision.model.capabilities.maxOutputTokens
+      );
+      if (trimmedContext.trimmed) {
+        traceEvent(trace, {
+          stage: 'candidate.selected',
+          providerId: decision.providerId,
+          modelId: decision.model.id,
+          attempt,
+          reason: 'context_trimmed',
+          detail: {
+            originalMessages: trimmedContext.originalCount,
+            estimatedPromptTokens: trimmedContext.estimatedTokens,
+          },
+        });
+        request.messages = trimmedContext.messages;
+      }
+
       const attemptStart = Date.now();
       traceEvent(trace, {
         stage: 'attempt.start',
@@ -540,6 +563,26 @@ export class Scheduler {
         tools: request.tools,
         responseFormat: request.responseFormat,
       };
+
+      const trimmedContext = trimMessagesForContext(
+        request.messages,
+        decision.model.capabilities.contextWindow,
+        chatOptions.maxTokens ?? decision.model.capabilities.maxOutputTokens
+      );
+      if (trimmedContext.trimmed) {
+        traceEvent(trace, {
+          stage: 'candidate.selected',
+          providerId: decision.providerId,
+          modelId: decision.model.id,
+          attempt,
+          reason: 'context_trimmed',
+          detail: {
+            originalMessages: trimmedContext.originalCount,
+            estimatedPromptTokens: trimmedContext.estimatedTokens,
+          },
+        });
+        request.messages = trimmedContext.messages;
+      }
 
       const rateLimitKey = `${decision.providerId}:${decision.model.id}`;
       if (!this.rateLimiter.acquire(rateLimitKey, estimatedTokens, decision.model.rateLimits)) {

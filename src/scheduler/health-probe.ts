@@ -37,6 +37,8 @@ export interface HealthProbeOptions {
   now?: () => number;
   /** Only invoked on transitions (first crossing of the threshold, and recovery). */
   onTransition?: (result: ProbeResult) => void;
+  /** Invoked after every probe, including failures that have not crossed the threshold. */
+  onResult?: (result: ProbeResult) => void;
 }
 
 const DEFAULT_INTERVAL_MS = 5 * 60 * 1000;
@@ -160,6 +162,7 @@ export class HealthProbe {
       consecutiveFailures,
       transition,
     };
+    this.options.onResult?.(result);
     if (transition === 'down' || transition === 'recovered') {
       this.options.onTransition?.(result);
     }

@@ -20,6 +20,7 @@ import {
   withRequestTimeout,
 } from '../request-errors.js';
 import { sniffStreamBody } from '../stream-sniffer.js';
+import { fetchWithProxy, parseProxyUrls } from './proxy-fetch.js';
 
 export interface OpenAICompatibleConfig {
   providerId: string;
@@ -71,6 +72,14 @@ const BASE_URL_FIELD: ProviderConfigField = {
   placeholder: 'https://api.example.com/v1',
 };
 
+const PROXY_FIELD: ProviderConfigField = {
+  key: 'proxy',
+  label: '出口代理（可选，多个用换行分隔）',
+  type: 'text',
+  placeholder: 'http://127.0.0.1:7897',
+  help: '仅本供应商生效；代理 URL 不能包含用户名或密码。',
+};
+
 /**
  * Chain-of-thought has no agreed field name: DeepSeek, Qwen, Kimi and vLLM publish
  * `reasoning_content`, while OpenRouter normalises to `reasoning`. Both are read here and
@@ -120,6 +129,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     this.baseUrl = this.computeBaseUrl(config.baseUrl);
     this.configFields = [
       BASE_URL_FIELD,
+      PROXY_FIELD,
       ...(config.configFields || []).filter((f) => f.key !== 'baseUrl'),
     ];
   }
@@ -128,6 +138,14 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     if (!this.resolveBaseUrl) return fallback.replace(/\/$/, '');
     const resolved = this.resolveBaseUrl(this.settings);
     return (resolved ?? fallback).replace(/\/$/, '');
+  }
+
+  private proxyUrls(): string[] {
+    try {
+      return parseProxyUrls(this.settings.proxy);
+    } catch {
+      return [];
+    }
   }
 
   getProviderConfig(): ProviderConfig {
@@ -293,11 +311,11 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   async isAvailable(): Promise<boolean> {
     if (!this.checkReadiness().ready) return false;
     try {
-      const response = await fetch(`${this.baseUrl}/models`, {
+      const response = await fetchWithProxy(`${this.baseUrl}/models`, {
         method: 'GET',
         headers: await this.buildRequestHeaders(),
         signal: AbortSignal.timeout(5000),
-      });
+      }, this.proxyUrls());
       return response.ok;
     } catch {
       return false;
@@ -317,11 +335,11 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     }
 
     try {
-      const response = await fetch(`${this.baseUrl}/models`, {
+      const response = await fetchWithProxy(`${this.baseUrl}/models`, {
         method: 'GET',
         headers: await this.buildRequestHeaders(),
         signal: AbortSignal.timeout(10000),
-      });
+      }, this.proxyUrls());
 
       if (!response.ok) {
         return this.knownModels;
@@ -343,10 +361,10 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     if (found) return found;
 
     try {
-      const response = await fetch(`${this.baseUrl}/models/${modelId}`, {
+      const response = await fetchWithProxy(`${this.baseUrl}/models/${modelId}`, {
         headers: await this.buildRequestHeaders(),
         signal: AbortSignal.timeout(5000),
-      });
+      }, this.proxyUrls());
       if (response.ok) {
         await response.json();
         return this.mapToProviderModel(modelId);
@@ -374,12 +392,12 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     let tokenRetried = false;
     for (let attempt = 0; ; attempt++) {
       try {
-        response = await fetch(`${this.baseUrl}/chat/completions`, {
+        response = await fetchWithProxy(`${this.baseUrl}/chat/completions`, {
           method: 'POST',
           headers: await this.buildRequestHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(body),
           signal: withRequestTimeout(options?.signal),
-        });
+        }, this.proxyUrls());
       } catch (err) {
         throw mapNetworkError(this.providerId, err);
       }
@@ -442,12 +460,12 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     let tokenRetried = false;
     for (let attempt = 0; ; attempt++) {
       try {
-        response = await fetch(`${this.baseUrl}/chat/completions`, {
+        response = await fetchWithProxy(`${this.baseUrl}/chat/completions`, {
           method: 'POST',
           headers: await this.buildRequestHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(body),
           signal: withRequestTimeout(options?.signal),
-        });
+        }, this.proxyUrls());
       } catch (err) {
         throw mapNetworkError(this.providerId, err);
       }
@@ -582,12 +600,12 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
   }> {
     let response: Response;
     try {
-      response = await fetch(`${this.baseUrl}/embeddings`, {
+      response = await fetchWithProxy(`${this.baseUrl}/embeddings`, {
         method: 'POST',
         headers: await this.buildRequestHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(input),
         signal: AbortSignal.timeout(30_000),
-      });
+      }, this.proxyUrls());
     } catch (err) {
       throw mapNetworkError(this.providerId, err);
     }
@@ -628,11 +646,11 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       const headers = credential
         ? this.buildHeaders({ Authorization: `Bearer ${credential}` })
         : await this.buildRequestHeaders();
-      const response = await fetch(`${this.baseUrl}/models`, {
+      const response = await fetchWithProxy(`${this.baseUrl}/models`, {
         method: 'GET',
         headers,
         signal: AbortSignal.timeout(8000),
-      });
+      }, this.proxyUrls());
 
       if (response.ok) {
         return { valid: true };
