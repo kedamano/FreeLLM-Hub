@@ -17,6 +17,7 @@ export const EDITABLE_SETTINGS_KEYS = new Set<string>([
   // Gateway request-shaping toggles (privacy masking + tool-output compression).
   'privacy_masking_enabled',
   'tool_compression_enabled',
+  'local_responses_enabled',
 ]);
 
 export const RESERVED_PREFIXES = [

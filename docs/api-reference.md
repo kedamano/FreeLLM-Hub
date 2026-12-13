@@ -151,6 +151,32 @@ data: [DONE]
 网关给每次上游尝试一个截止时间（`REQUEST_TIMEOUT_MS`，默认 60000，允许 1000 ~ 900000），
 到点即以 `TIMEOUT` / 504 结束并按正常回退链切换下一家。非法或过小的取值回落到默认值。
 
+#### 本地固定问答
+
+网关会在转发前识别一小类“答案已写在请求里”的一次性请求，本地直接返回标准响应，
+不调度上游供应商；这类响应的 `provider` / 审计供应商固定为 `local`，用量按固定假值
+记账，便于在使用统计里区分它们与真实调用。设置项
+`local_responses_enabled` 默认开启，也可在网关设置的“本地固定问答”开关中关闭。
+
+匹配是保守的：请求必须是单轮对话，未命中时不会改写或拦截请求。
+
+| 类型 | 触发条件 | 本地回答 |
+|------|----------|----------|
+| `quota` | `max_tokens=1` 且最后用户消息包含 `quota` | `Quota check passed.`（用量 10/5） |
+| `prefix` | 用户消息包含 `<policy_spec>` 与 `Command:`，取最后一个命令的权限提示前缀 | 解析后的命令前缀（用量 100/5） |
+| `title` | 请求无工具，系统提示要求生成会话标题 | `Conversation`（用量 100/5） |
+| `suggestion` | 用户消息带有 `[SUGGESTION MODE:` 标记 | 空回答（用量 100/1） |
+| `filepath` | 用户消息包含 `Command:` 与 `Output:`，且提示要求提取本命令读取的文件路径 | `<filepaths>` 块（用量 100/10） |
+
+`prefix` 会跳过 `NAME=value` 环境变量；`git`、`npm`、`docker`、`kubectl`、`cargo`、
+`go`、`pip`、`yarn` 会保留子命令（例如 `git status`）。命令替换返回
+`command_injection_detected`。`filepath` 只识别 `cat`、`head`、`tail`、`less`、
+`more`、`bat`、`type` 与 `grep` 这类确定读取路径的命令，其他命令返回空的
+`<filepaths>\n</filepaths>`，不会猜测路径。
+
+OpenAI 和 Anthropic 两个协议都会先经过本地检测；流式与非流式保持对应协议的
+标准响应形状，Anthropic 响应为 `stop_reason: "end_turn"`。
+
 ### 模型列表
 
 ```

@@ -35,6 +35,7 @@ export default function SettingsPage() {
   // Request-shaping toggles: masking is opt-in (it rewrites prompts), compression is on.
   const [privacyMasking, setPrivacyMasking] = useState(false);
   const [toolCompression, setToolCompression] = useState(true);
+  const [localResponses, setLocalResponses] = useState(true);
   const [shapingError, setShapingError] = useState<string | null>(null);
 
   const savedTimer = useRef<number | null>(null);
@@ -85,6 +86,7 @@ export default function SettingsPage() {
         if (cancelled || !all) return;
         setPrivacyMasking((all.privacy_masking_enabled ?? 'false') === 'true');
         setToolCompression((all.tool_compression_enabled ?? 'true') === 'true');
+        setLocalResponses((all.local_responses_enabled ?? 'true') === 'true');
         setShapingError(null);
       } catch (err) {
         if (!cancelled) {
@@ -124,9 +126,13 @@ export default function SettingsPage() {
     }
   }, []);
 
-  const toggleShaping = (key: 'privacy_masking_enabled' | 'tool_compression_enabled', value: boolean) => {
+  const toggleShaping = (
+    key: 'privacy_masking_enabled' | 'tool_compression_enabled' | 'local_responses_enabled',
+    value: boolean
+  ) => {
     if (key === 'privacy_masking_enabled') setPrivacyMasking(value);
-    else setToolCompression(value);
+    else if (key === 'tool_compression_enabled') setToolCompression(value);
+    else setLocalResponses(value);
     void persistShaping(key, value ? 'true' : 'false');
   };
 
@@ -269,6 +275,31 @@ export default function SettingsPage() {
               <span
                 className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${
                   gateway.authEnabled ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between">
+            <div>
+              <span className="block text-sm font-medium text-surface-700">本地固定问答</span>
+              <p className="text-[11px] text-surface-400 mt-0.5">
+                识别配额探测、命令前缀、标题、建议和文件路径等固定格式请求，在本地直接返回已知答案以节省免费额度
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={localResponses}
+              aria-label="本地固定问答"
+              onClick={() => toggleShaping('local_responses_enabled', !localResponses)}
+              className={`relative w-10 h-5 rounded-full transition-colors shrink-0 ${
+                localResponses ? 'bg-primary-500' : 'bg-surface-300'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full shadow transition-transform ${
+                  localResponses ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
             </button>

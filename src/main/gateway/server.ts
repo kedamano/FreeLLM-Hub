@@ -47,6 +47,7 @@ import {
   type MaskSession,
 } from '../security/masking.js';
 import { compressToolContent } from '../../scheduler/tool-compression.js';
+import { detectLocalResponse, type LocalResponse } from './local-responses.js';
 import { DEFAULT_REQUEST_TIMEOUT_MS } from '../../core/providers/request-errors.js';
 import { getAppConfig } from '../../core/config/app-config.js';
 import { readSetting } from '../../core/settings/settings-store.js';
@@ -126,6 +127,11 @@ function compressionEnabled(): boolean {
   return boolSetting(readSetting('tool_compression_enabled'), true);
 }
 
+/** On by default: narrow local answers deliberately save metered free-provider quota. */
+function localResponsesEnabled(): boolean {
+  return boolSetting(readSetting('local_responses_enabled'), true);
+}
+
 /**
  * Rewrites the outbound message list in place and returns the mask session needed to
  * reverse it on the way back, or null when nothing was masked.
@@ -180,6 +186,44 @@ function applyRequestTransforms(
   }
 
   return session;
+}
+
+/** `local` is a synthetic accounting lane, not a registered provider. */
+function recordLocalCall(
+  requestId: string,
+  request: Pick<GatewayRequest, 'taskType'>,
+  model: string,
+  stream: boolean,
+  response: LocalResponse,
+  startTime: number
+): void {
+  recordCall({
+    requestId,
+    providerId: 'local',
+    modelId: model,
+    taskType: request.taskType,
+    status: 'success',
+    durationMs: Date.now() - startTime,
+    promptTokens: response.usage.promptTokens,
+    completionTokens: response.usage.completionTokens,
+    totalTokens: response.usage.totalTokens,
+    statusCode: 200,
+    stream,
+    attempt: 1,
+  });
+
+  completeRequestAudit({
+    requestId,
+    status: 'success',
+    statusCode: 200,
+    providerId: 'local',
+    modelId: model,
+    attempts: 1,
+    promptTokens: response.usage.promptTokens,
+    completionTokens: response.usage.completionTokens,
+    totalTokens: response.usage.totalTokens,
+    durationMs: Date.now() - startTime,
+  });
 }
 
 /**
@@ -734,6 +778,85 @@ export class GatewayServer {
         responseFormat: body.response_format,
       };
 
+      const localResponse = localResponsesEnabled()
+        ? detectLocalResponse(gatewayMessages, {
+            maxTokens: body.max_tokens,
+            hasTools: Boolean(body.tools?.length),
+          })
+        : null;
+
+      if (localResponse) {
+        const model = gatewayRequest.model ?? '';
+        recordLocalCall(requestId, gatewayRequest, model, stream, localResponse, startTime);
+
+        if (stream) {
+          reply.hijack();
+          reply.raw.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+            Connection: 'keep-alive',
+            'X-Request-Id': requestId,
+          });
+          recordAuditEvent({
+            requestId,
+            event: 'response.head',
+            statusCode: 200,
+            detail: { stream: true, local: true },
+          });
+
+          const created = Math.floor(Date.now() / 1000);
+          const chunk = (delta: Record<string, unknown>, finishReason: string | null) =>
+            JSON.stringify({
+              id: requestId,
+              object: 'chat.completion.chunk',
+              created,
+              model,
+              provider: 'local',
+              choices: [{ index: 0, delta, finish_reason: finishReason }],
+            });
+
+          reply.raw.write(`data: ${chunk({ role: 'assistant' }, null)}\n\n`);
+          if (localResponse.text) {
+            reply.raw.write(`data: ${chunk({ content: localResponse.text }, null)}\n\n`);
+          }
+          reply.raw.write(
+            `data: ${JSON.stringify({
+              id: requestId,
+              object: 'chat.completion.chunk',
+              choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+              usage: {
+                prompt_tokens: localResponse.usage.promptTokens,
+                completion_tokens: localResponse.usage.completionTokens,
+                total_tokens: localResponse.usage.totalTokens,
+              },
+            })}\n\n`
+          );
+          reply.raw.write('data: [DONE]\n\n');
+          reply.raw.end();
+          return reply;
+        }
+
+        return reply.send({
+          id: requestId,
+          object: 'chat.completion',
+          created: Math.floor(Date.now() / 1000),
+          model,
+          provider: 'local',
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: localResponse.text, finish_reason: 'stop' },
+              finish_reason: 'stop',
+            },
+          ],
+          usage: {
+            prompt_tokens: localResponse.usage.promptTokens,
+            completion_tokens: localResponse.usage.completionTokens,
+            total_tokens: localResponse.usage.totalTokens,
+          },
+        });
+      }
+
       const { trace, attemptCount } = createRequestTrace(requestId);
 
       if (stream) {
@@ -793,6 +916,12 @@ export class GatewayServer {
       }
 
       const gatewayRequest = translated.gateway;
+      const localResponse = localResponsesEnabled()
+        ? detectLocalResponse(gatewayRequest.messages, {
+            maxTokens: gatewayRequest.maxTokens,
+            hasTools: Boolean(gatewayRequest.tools?.length),
+          })
+        : null;
       const maskSession = applyRequestTransforms(gatewayRequest.messages, requestId);
       beginRequestAudit({
         requestId,
@@ -812,6 +941,51 @@ export class GatewayServer {
       });
 
       const { trace, attemptCount } = createRequestTrace(requestId);
+
+      if (localResponse) {
+        const model = gatewayRequest.model ?? '';
+        recordLocalCall(
+          requestId,
+          gatewayRequest,
+          model,
+          Boolean(gatewayRequest.stream),
+          localResponse,
+          startTime
+        );
+
+        if (gatewayRequest.stream) {
+          reply.hijack();
+          const raw = reply.raw;
+          raw.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+            Connection: 'keep-alive',
+            'X-Request-Id': requestId,
+          });
+          recordAuditEvent({
+            requestId,
+            event: 'response.head',
+            statusCode: 200,
+            detail: { stream: true, local: true },
+          });
+          const translator = new AnthropicStreamTranslator(`msg_${requestId}`, model);
+          raw.write(translator.push({ finishReason: 'stop', usage: localResponse.usage }));
+          raw.end();
+          return reply;
+        }
+
+        return reply.send(
+          translateGatewayResponse(
+            {
+              requestId,
+              content: localResponse.text,
+              usage: localResponse.usage,
+              finishReason: 'stop',
+            },
+            model
+          )
+        );
+      }
 
       if (gatewayRequest.stream) {
         return this.handleAnthropicStreamRequest(
