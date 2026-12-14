@@ -16,6 +16,8 @@ import {
   isRoutingGroupModel,
   isRoutingGroupMode,
   parseRoutingMember,
+  parseWeightedMember,
+  stripWeightSuffix,
   routingGroupName,
   validateGroupName,
 } from '../../src/scheduler/routing-group';
@@ -88,11 +90,12 @@ describe('routing group helpers', () => {
     expect(routingGroupName('group/fast-tier')).toBe('fast-tier');
   });
 
-  it('ships exactly the five documented modes', () => {
-    expect(ROUTING_GROUP_MODES).toEqual(['smart', 'order', 'rotate', 'usage', 'pace']);
+  it('ships exactly the six documented modes', () => {
+    expect(ROUTING_GROUP_MODES).toEqual(['smart', 'order', 'rotate', 'usage', 'pace', 'weighted']);
     expect(isRoutingGroupMode('smart')).toBe(true);
     expect(isRoutingGroupMode('SMART')).toBe(false);
-    expect(isRoutingGroupMode('weighted')).toBe(false);
+    expect(isRoutingGroupMode('weighted')).toBe(true);
+    expect(isRoutingGroupMode('random')).toBe(false);
   });
 
   it('parses provider/model members and rejects malformed ones', () => {
@@ -105,6 +108,33 @@ describe('routing group helpers', () => {
     expect(parseRoutingMember('groq/')).toBeNull();
     expect(parseRoutingMember('/llama')).toBeNull();
     expect(parseRoutingMember('no-slash')).toBeNull();
+  });
+
+  it('parses optional #weight suffixes and defaults bare members to 1', () => {
+    expect(parseWeightedMember('groq/llama-3.3-70b')).toEqual({
+      providerId: 'groq',
+      modelId: 'llama-3.3-70b',
+      weight: 1,
+    });
+    expect(parseWeightedMember('groq/llama#3')).toEqual({
+      providerId: 'groq',
+      modelId: 'llama',
+      weight: 3,
+    });
+    expect(parseWeightedMember('groq/llama#0.5')).toEqual({
+      providerId: 'groq',
+      modelId: 'llama',
+      weight: 0.5,
+    });
+    // The weight is a selection knob only — parseRoutingMember ignores it.
+    expect(parseRoutingMember('groq/llama#7')).toEqual({ providerId: 'groq', modelId: 'llama' });
+    // Invalid weights and malformed bases are rejected.
+    expect(parseWeightedMember('groq/llama#0')).toBeNull();
+    expect(parseWeightedMember('groq/llama#abc')).toBeNull();
+    expect(parseWeightedMember('groq/llama#-1')).toBeNull();
+    expect(parseWeightedMember('not-a-member#2')).toBeNull();
+    expect(stripWeightSuffix('groq/llama#7')).toBe('groq/llama');
+    expect(stripWeightSuffix('groq/llama')).toBe('groq/llama');
   });
 
   it('rejects names that cannot be a URL path segment', () => {
@@ -155,6 +185,16 @@ describe('RoutingGroupStore', () => {
     const store = new RoutingGroupStore();
     const group = store.create('dedup', 'order', [' groq/a ', 'groq/a', 'cerebras/b']);
     expect(group.members).toEqual(['groq/a', 'cerebras/b']);
+  });
+
+  it('preserves explicit weights and drops the suffix when it is the default 1', () => {
+    const store = new RoutingGroupStore();
+    const group = store.create('mixed', 'weighted', ['groq/a#4', 'cerebras/b', 'openrouter/c#2']);
+    expect(group.members).toEqual(['groq/a#4', 'cerebras/b', 'openrouter/c#2']);
+
+    // Bare weights default to 1 and canonicalise back to the bare form.
+    const bare = store.create('bare', 'weighted', ['groq/a#1', 'cerebras/b']);
+    expect(bare.members).toEqual(['groq/a', 'cerebras/b']);
   });
 
   it('refuses duplicates, empty member lists, bad members and bad names', () => {
@@ -313,6 +353,40 @@ describe('RoutingResolver selection modes', () => {
     store.create('s', 'smart', ['groq/a', 'cerebras/b']);
 
     expect(resolver.resolve('s', pool)?.member).toBe('groq/a');
+  });
+
+  it('weighted picks members proportionally to their weights', () => {
+    // Fixed draws that fall cleanly inside the cumulative bands (3:1 -> 75/25).
+    const draws = [0.1, 0.3, 0.6, 0.9];
+    let index = 0;
+    const random = () => draws[Math.min(index++, draws.length - 1)] as number;
+    const store = new RoutingGroupStore();
+    const resolver = new RoutingResolver(
+      { quotaManager: fakeQuota({}) as never, random },
+      store
+    );
+    store.create('wt', 'weighted', ['groq/a#3', 'cerebras/b#1']);
+
+    const picks = Array.from({ length: 4 }, () => resolver.resolve('wt', pool)?.member);
+    expect(picks).toEqual(['groq/a#3', 'groq/a#3', 'groq/a#3', 'cerebras/b']);
+    expect(resolver.resolve('wt', pool)).toMatchObject({ reason: 'weighted_random' });
+  });
+
+  it('weighted falls back to the last entry on a floating-point tail', () => {
+    const store = new RoutingGroupStore();
+    const resolver = new RoutingResolver(
+      { quotaManager: fakeQuota({}) as never, random: () => 0.9999999999 },
+      store
+    );
+    store.create('wt', 'weighted', ['groq/a#1', 'cerebras/b#1']);
+    // The last eligible entry absorbs the tail instead of returning nothing.
+    expect(resolver.resolve('wt', pool)?.member).toBe('cerebras/b');
+  });
+
+  it('weighted returns null when every member is unservable', () => {
+    const { store, resolver } = resolverFor({ groq: { canProceed: false }, cerebras: { canProceed: false }, openrouter: { canProceed: false } });
+    store.create('wt', 'weighted', ['groq/a#3', 'cerebras/b#1']);
+    expect(resolver.resolve('wt', pool)).toBeNull();
   });
 
   it('skips members that are not in the catalog, disabled, or have an open circuit', () => {

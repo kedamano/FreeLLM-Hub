@@ -13,6 +13,10 @@
  *            member that answered it (prompt caches are per-provider).
  *   usage  — balance load: least-consumed member wins.
  *   pace   — longest runway: the member whose quota window is furthest from resetting.
+ *   weighted — weighted random: each servable member is picked with probability
+ *            proportional to its weight, so a strong free tier absorbs more traffic while
+ *            a lighter fallback still gets a share. Members may carry an optional
+ *            `provider/model#weight` suffix; a bare `provider/model` defaults to weight 1.
  */
 
 import type { ProviderId, ProviderModel } from '../shared/types/index.js';
@@ -23,7 +27,7 @@ import type { CircuitBreaker } from './circuit-breaker.js';
 export const ROUTING_GROUPS_SETTING_KEY = 'routing-groups';
 export const ROUTING_GROUP_PREFIX = 'group/';
 
-export const ROUTING_GROUP_MODES = ['smart', 'order', 'rotate', 'usage', 'pace'] as const;
+export const ROUTING_GROUP_MODES = ['smart', 'order', 'rotate', 'usage', 'pace', 'weighted'] as const;
 export type RoutingGroupMode = (typeof ROUTING_GROUP_MODES)[number];
 
 export interface RoutingGroup {
@@ -38,6 +42,11 @@ export interface RoutingGroupRecord extends RoutingGroup {
 export interface RoutingMemberRef {
   providerId: ProviderId;
   modelId: string;
+}
+
+export interface WeightedMemberRef extends RoutingMemberRef {
+  /** Selection weight for the `weighted` mode. Always >= 1, defaults to 1. */
+  weight: number;
 }
 
 export interface RoutingResolutionOptions {
@@ -68,9 +77,13 @@ export function isRoutingGroupMode(value: unknown): value is RoutingGroupMode {
   return typeof value === 'string' && (ROUTING_GROUP_MODES as readonly string[]).includes(value);
 }
 
-/** Members are `provider/model`; the provider id itself never contains a slash. */
+/**
+ * Members are `provider/model`; the provider id itself never contains a slash.
+ * A trailing `#weight` suffix is accepted and ignored here — use parseWeightedMember
+ * when the weight itself matters.
+ */
 export function parseRoutingMember(member: string): RoutingMemberRef | null {
-  const raw = member.trim();
+  const raw = stripWeightSuffix(member);
   const slash = raw.indexOf('/');
   if (slash <= 0 || slash === raw.length - 1) return null;
   const providerId = raw.slice(0, slash);
@@ -79,14 +92,44 @@ export function parseRoutingMember(member: string): RoutingMemberRef | null {
   return { providerId, modelId };
 }
 
+/** Drop a trailing `#<weight>` suffix, leaving the bare `provider/model`. */
+export function stripWeightSuffix(member: string): string {
+  const raw = member.trim();
+  const hash = raw.lastIndexOf('#');
+  return hash >= 0 ? raw.slice(0, hash) : raw;
+}
+
+/**
+ * Parse a member that may carry a `#weight` suffix. The weight must be a finite number
+ * > 0; a bare `provider/model` (no suffix) defaults to 1. A malformed base member or an
+ * invalid weight returns null.
+ */
+export function parseWeightedMember(member: string): WeightedMemberRef | null {
+  const raw = member.trim();
+  const parsed = parseRoutingMember(raw);
+  if (!parsed) return null;
+  const hash = raw.lastIndexOf('#');
+  if (hash < 0) return { ...parsed, weight: 1 };
+  const parsedWeight = Number(raw.slice(hash + 1));
+  if (!Number.isFinite(parsedWeight) || parsedWeight <= 0) return null;
+  return { ...parsed, weight: Math.round(parsedWeight * 1000) / 1000 };
+}
+
+/** Canonical form of a member, keeping an explicit weight only when it differs from 1. */
+function canonicalMember(ref: WeightedMemberRef): string {
+  return ref.weight !== 1
+    ? `${ref.providerId}/${ref.modelId}#${ref.weight}`
+    : `${ref.providerId}/${ref.modelId}`;
+}
+
 function normaliseMembers(members: unknown): string[] | null {
   if (!Array.isArray(members)) return null;
   const out: string[] = [];
   for (const entry of members) {
     if (typeof entry !== 'string') return null;
-    const parsed = parseRoutingMember(entry);
+    const parsed = parseWeightedMember(entry);
     if (!parsed) return null;
-    const canonical = `${parsed.providerId}/${parsed.modelId}`;
+    const canonical = canonicalMember(parsed);
     if (!out.includes(canonical)) out.push(canonical);
   }
   return out;
@@ -220,6 +263,11 @@ const MAX_SESSION_ENTRIES = 512;
 export interface RoutingResolverDependencies {
   quotaManager: Pick<QuotaManager, 'getUsage' | 'canProceed'>;
   circuitBreaker?: Pick<CircuitBreaker, 'canExecute'>;
+  /**
+   * Source of randomness for the `weighted` mode. Injectable so tests can drive a
+   * deterministic weighted draw; defaults to Math.random.
+   */
+  random?: () => number;
 }
 
 export class RoutingResolver {
@@ -281,6 +329,26 @@ export class RoutingResolver {
   }
 
   /**
+   * Weighted random draw: build a cumulative weight table over the eligible entries and
+   * pick the entry whose cumulative band contains the random value. Returns null when no
+   * entry carries any weight.
+   */
+  private pickWeighted(
+    entries: Array<{ member: string; ref: WeightedMemberRef }>
+  ): { member: string; ref: WeightedMemberRef } | null {
+    const total = entries.reduce((sum, entry) => sum + entry.ref.weight, 0);
+    if (total <= 0) return null;
+    const random = (this.deps.random ?? Math.random)();
+    let threshold = random * total;
+    for (const entry of entries) {
+      threshold -= entry.ref.weight;
+      if (threshold < 0) return entry;
+    }
+    // Floating-point tail: fall back to the last entry rather than returning nothing.
+    return entries[entries.length - 1] ?? null;
+  }
+
+  /**
    * Pick a concrete member for `group/<name>`. Returns null when the group is unknown
    * or every member is currently unservable — the caller decides whether that is a 404
    * or a fallthrough to the normal scheduler pool.
@@ -295,10 +363,10 @@ export class RoutingResolver {
 
     const refs = group.members
       .map((member) => {
-        const parsed = parseRoutingMember(member);
+        const parsed = parseWeightedMember(member);
         return parsed ? { member, ref: parsed } : null;
       })
-      .filter((entry): entry is { member: string; ref: RoutingMemberRef } => entry !== null);
+      .filter((entry): entry is { member: string; ref: WeightedMemberRef } => entry !== null);
 
     const eligible = refs.filter((entry) => this.isServable(entry.ref, available, options));
 
@@ -348,6 +416,12 @@ export class RoutingResolver {
         }
       }
       return { ...best.ref, member: best.member, mode: group.mode, reason: 'longest_remaining_window', pinned: false };
+    }
+
+    if (group.mode === 'weighted') {
+      const picked = this.pickWeighted(eligible);
+      if (!picked) return null;
+      return { ...picked.ref, member: picked.member, mode: group.mode, reason: 'weighted_random', pinned: false };
     }
 
     // smart: soonest reset among members that can still serve.

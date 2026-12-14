@@ -10,6 +10,11 @@ const MODES: Array<{ id: string; label: string; hint: string }> = [
   { id: 'rotate', label: '轮询', hint: '逐次轮换，同一会话锁定在同一成员（利于提示缓存）' },
   { id: 'usage', label: '均衡', hint: '把请求分给当前用量最少的成员' },
   { id: 'pace', label: '续航', hint: '选额度窗口重置最晚、剩余时间最长的成员' },
+  {
+    id: 'weighted',
+    label: '加权',
+    hint: '按权重随机：权重越高被选中的概率越大，成员可写成 provider/model#权重（默认 1）',
+  },
 ];
 
 function modeLabel(mode: string): string {
