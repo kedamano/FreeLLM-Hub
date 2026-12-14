@@ -99,6 +99,7 @@ vi.mock('../../src/main/services/provider-service.js', () => ({
   removeProviderCredentialSlot: benign,
   createCustomProvider: benign,
   deleteCustomProvider: benign,
+  importProviderPack: benign,
   toggleProvider: benign,
   updateProviderBaseUrl: benign,
   saveProviderConfig: benign,

@@ -403,6 +403,59 @@ export function createCustomProvider(input: {
   return { success: true, providerId };
 }
 
+export const MAX_IMPORT_PROVIDERS_PER_PACK = 50;
+
+/**
+ * Import a provider pack: a JSON array of provider descriptors or a
+ * `{ version, providers: [...] }` envelope. Credentials are intentionally ignored —
+ * a pack is a shareable seed that only describes connectivity, never secrets.
+ */
+export function importProviderPack(input: unknown): {
+  success: boolean;
+  imported?: string[];
+  error?: string;
+} {
+  let items: unknown[];
+  if (Array.isArray(input)) {
+    items = input;
+  } else if (input && typeof input === 'object' && !Array.isArray(input)) {
+    const raw = input as Record<string, unknown>;
+    if (Array.isArray(raw.providers)) {
+      items = raw.providers;
+    } else {
+      return { success: false, error: 'Provider Pack 格式无效：需要数组或 { providers: [...] }' };
+    }
+  } else {
+    return { success: false, error: 'Provider Pack 格式无效：需要数组或 { providers: [...] }' };
+  }
+
+  if (items.length === 0) return { success: false, error: 'Provider Pack 为空' };
+  if (items.length > MAX_IMPORT_PROVIDERS_PER_PACK) {
+    return {
+      success: false,
+      error: `Provider Pack 包含 ${items.length} 个供应商，超过上限 ${MAX_IMPORT_PROVIDERS_PER_PACK}`,
+    };
+  }
+
+  const imported: string[] = [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      return { success: false, error: 'Provider Pack 中存在无效条目（需为对象）' };
+    }
+    const entry = item as Record<string, unknown>;
+    // Strip secret fields before delegating to createCustomProvider so a shared
+    // pack can never carry api keys / client secrets into the credential store.
+    const { apiKey: _apiKey, clientSecret: _clientSecret, ...rest } = entry;
+    const result = createCustomProvider(rest);
+    if (!result.success || !result.providerId) {
+      return { success: false, error: result.error || '供应商导入失败' };
+    }
+    imported.push(result.providerId);
+  }
+
+  return { success: true, imported };
+}
+
 export interface OAuthInput {
   authorizationUrl: string;
   tokenUrl: string;

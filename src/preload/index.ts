@@ -50,6 +50,7 @@ const api = {
         usePkce?: boolean;
       }
     ) => invoke('providers:configure-oauth', providerId, input),
+    importPack: (pack: unknown) => invoke('providers:import-pack', pack),
   },
 
   models: {

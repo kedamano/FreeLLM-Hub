@@ -83,6 +83,11 @@ export default function ProvidersPage() {
   const [showAddForm, setShowAddForm] = useState(false);
   const [creating, setCreating] = useState(false);
 
+  // Provider pack import
+  const [showImportPack, setShowImportPack] = useState(false);
+  const [importPackText, setImportPackText] = useState('');
+  const [importingPack, setImportingPack] = useState(false);
+
   // Inline toast (replaces alert())
   const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const toastTimer = useRef<number | null>(null);
@@ -576,6 +581,39 @@ export default function ProvidersPage() {
     }
   }, [selectedId, loadProviders, showToast, requireApi, setParams]);
 
+  const handleImportPack = useCallback(async () => {
+    const api = requireApi();
+    if (!api) return;
+    const trimmed = importPackText.trim();
+    if (!trimmed) {
+      showToast('error', '请粘贴 Provider Pack JSON');
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      showToast('error', 'JSON 解析失败，请检查格式');
+      return;
+    }
+    setImportingPack(true);
+    try {
+      const res = await api.providers.importPack(parsed);
+      if (!res.success) {
+        showToast('error', res.error || '导入失败');
+        return;
+      }
+      setShowImportPack(false);
+      setImportPackText('');
+      await loadProviders();
+      showToast('success', `已导入 ${res.imported?.length ?? 0} 个供应商`);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : '导入失败');
+    } finally {
+      setImportingPack(false);
+    }
+  }, [importPackText, loadProviders, showToast, requireApi]);
+
   //── Render ────────────────────────────────────────────────────────
 
   if (loading) {
@@ -626,6 +664,54 @@ export default function ProvidersPage() {
         <h2 className="block text-xl font-bold text-surface-900">服务商管理</h2>
         <p className="block text-sm text-surface-500 mt-1">管理大模型服务商的接入凭证和状态，配置后自动获取可用模型</p>
       </div>
+
+      <div className="mb-3 flex justify-end">
+        <button
+          type="button"
+          onClick={() => setShowImportPack(true)}
+          className="rounded-md border border-surface-200 bg-white px-3 py-1.5 text-sm font-medium text-surface-700 hover:bg-surface-50"
+        >
+          导入 Provider Pack
+        </button>
+      </div>
+
+      {showImportPack && (
+        <div className="mb-3 rounded-card border border-surface-100 bg-white p-4 shadow-card">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-semibold text-surface-900">导入 Provider Pack</h3>
+            <button
+              type="button"
+              className="text-xs text-surface-400 hover:text-surface-600"
+              onClick={() => {
+                setShowImportPack(false);
+                setImportPackText('');
+              }}
+            >
+              关闭
+            </button>
+          </div>
+          <p className="text-xs text-surface-500 mb-2">
+            粘贴 JSON 数组或 <code className="px-1">{'{ "providers": [...] }'}</code> 格式的 Provider Pack，密钥字段会被自动忽略。
+          </p>
+          <textarea
+            value={importPackText}
+            onChange={(e) => setImportPackText(e.target.value)}
+            placeholder={'[\n  { "name": "MyProvider", "baseUrl": "https://api.example.com/v1", "authType": "api-key" }\n]'}
+            spellCheck={false}
+            className="w-full h-40 rounded-md border border-surface-200 p-2.5 font-mono text-xs text-surface-800 focus:outline-none focus:ring-2 focus:ring-indigo-300"
+          />
+          <div className="flex justify-end mt-3">
+            <button
+              type="button"
+              disabled={importingPack}
+              onClick={() => void handleImportPack()}
+              className="rounded-md bg-indigo-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {importingPack ? '导入中…' : '开始导入'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div

@@ -95,6 +95,11 @@ declare global {
             usePkce?: boolean;
           }
         ) => Promise<{ success: boolean; error?: string; config?: unknown }>;
+        importPack: (pack: unknown) => Promise<{
+          success: boolean;
+          imported?: string[];
+          error?: string;
+        }>;
       };
       models: {
         list: () => Promise<unknown[]>;

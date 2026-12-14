@@ -42,6 +42,7 @@ export const ADMIN_ROUTE_BINDINGS: Record<IpcChannel, AdminRouteBinding> = {
   'providers:create-custom': { method: 'POST', path: '/providers/custom' },
   'providers:delete-custom': { method: 'DELETE', path: '/providers/:providerId' },
   'providers:configure-oauth': { method: 'POST', path: '/providers/:providerId/oauth' },
+  'providers:import-pack': { method: 'POST', path: '/providers/import-pack' },
 
   'models:list': { method: 'GET', path: '/models' },
   'models:get': { method: 'GET', path: '/models/:providerId/:modelId' },

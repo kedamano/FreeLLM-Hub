@@ -106,6 +106,10 @@ export async function registerAdminApi(app: FastifyInstance, opts: AdminApiOptio
     async (request) => providerService.createCustomProvider(request.body ?? {})
   );
 
+  app.post<{ Body: unknown }>('/api/providers/import-pack', async (request) =>
+    providerService.importProviderPack(request.body ?? [])
+  );
+
   app.delete<{ Params: { id: string } }>('/api/providers/:id', async (request) =>
     providerService.deleteCustomProvider(scheduler, request.params.id)
   );

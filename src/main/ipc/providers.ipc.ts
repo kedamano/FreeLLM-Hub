@@ -57,4 +57,7 @@ export function registerProvidersIpc(scheduler: Scheduler): void {
   registerIpcHandler('providers:configure-oauth', async (_e, providerId: string, input) =>
     providerService.configureOAuth(scheduler, providerId, input)
   );
+  registerIpcHandler('providers:import-pack', async (_e, input) =>
+    providerService.importProviderPack(input)
+  );
 }

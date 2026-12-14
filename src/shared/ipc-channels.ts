@@ -24,6 +24,7 @@ export const IPC_CHANNELS = [
   'providers:create-custom',
   'providers:delete-custom',
   'providers:configure-oauth',
+  'providers:import-pack',
   'models:list',
   'models:get',
   'models:discover',

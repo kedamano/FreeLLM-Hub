@@ -178,6 +178,11 @@ function createHttpApi(): FreeLLMApi {
           routeUrl('providers:configure-oauth', { providerId }),
           input
         ),
+      importPack: (pack: unknown) =>
+        postJson<{ success: boolean; imported?: string[]; error?: string }>(
+          routeUrl('providers:import-pack'),
+          pack
+        ),
     },
     models: {
       list: () => http<unknown[]>(routeUrl('models:list')),
