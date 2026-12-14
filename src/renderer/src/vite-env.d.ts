@@ -19,6 +19,7 @@ import type {
   RoutingGroupView,
   ProviderDailyPoint,
   ProviderQuotaUsage,
+  ResponseCacheStats,
 } from '../../shared/types/observability.js';
 
 declare global {
@@ -119,6 +120,7 @@ declare global {
       };
       usage: {
         dashboard: (profileId?: string) => Promise<unknown>;
+        cacheStats: () => Promise<ResponseCacheStats>;
         providerStats: (providerId: string, profileId?: string) => Promise<unknown>;
         dailyStats: (days?: number, profileId?: string) => Promise<unknown>;
         recentCalls: (limit?: number) => Promise<unknown[]>;

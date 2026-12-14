@@ -217,6 +217,13 @@ export interface CostSummary {
   series: CostSeriesPoint[];
 }
 
+/** Live response-cache counters reported by the gateway. */
+export interface ResponseCacheStats {
+  entries: number;
+  hits: number;
+  misses: number;
+}
+
 export interface ProviderQuotaUsage {
   providerId: ProviderId;
   profileId: string;

@@ -187,6 +187,10 @@ export async function registerAdminApi(app: FastifyInstance, opts: AdminApiOptio
   // ─── Usage ─────────────────────────────────────────────────────────
   app.get('/api/usage/summary', async (_request, reply) => sendValue(reply, usageService.usageDashboard()));
 
+  app.get('/api/usage/cache-stats', async (_request, reply) =>
+    sendValue(reply, gateway.getResponseCacheStats())
+  );
+
   app.get<{ Querystring: { days?: string } }>('/api/usage/timeseries', async (request) =>
     usageService.usageDailyStats(request.query.days ? Number(request.query.days) : undefined)
   );

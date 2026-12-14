@@ -183,6 +183,11 @@ export class GatewayManager {
     return this.gatewayServer;
   }
 
+  /** Response-cache hit/miss counters from the running gateway (empty when stopped). */
+  getResponseCacheStats() {
+    return this.gatewayServer?.getResponseCacheStats() ?? { entries: 0, hits: 0, misses: 0 };
+  }
+
   getStatus() {
     const runtime = this.gatewayServer?.getStatus();
     return {

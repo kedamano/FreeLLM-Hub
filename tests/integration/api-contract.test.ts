@@ -191,6 +191,7 @@ describe('API contract coverage', () => {
         scheduler: {} as never,
         gateway: {
           getStatus: () => ({ running: false }),
+          getResponseCacheStats: () => ({ entries: 0, hits: 0, misses: 0 }),
           getToken: () => 'tok',
           getGatewayUrl: () => null,
           generateToken: async () => 'tok',

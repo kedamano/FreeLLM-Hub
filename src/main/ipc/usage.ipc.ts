@@ -60,6 +60,7 @@ export function registerUsageIpc(gateway: GatewayManager): void {
   registerIpcHandler('usage:dashboard', async (_e, profileId?: string) =>
     usageService.usageDashboard(profileId)
   );
+  registerIpcHandler('usage:cache-stats', async () => gateway.getResponseCacheStats());
   registerIpcHandler('usage:provider-stats', async (_e, providerId: string, profileId?: string) =>
     usageService.usageProviderStats(providerId, profileId)
   );

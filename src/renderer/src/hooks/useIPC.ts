@@ -19,6 +19,7 @@ import type {
   RoutingGroupView,
   ProviderDailyPoint,
   ProviderQuotaUsage,
+  ResponseCacheStats,
 } from '../../../shared/types/observability.js';
 
 export interface UseIPCReturn<T> {
@@ -209,6 +210,7 @@ function createHttpApi(): FreeLLMApi {
     usage: {
       dashboard: (profileId?: string) =>
         http<unknown>(withQuery(routeUrl('usage:dashboard'), { profileId })),
+      cacheStats: () => http<ResponseCacheStats>(routeUrl('usage:cache-stats')),
       providerStats: (providerId: string, profileId?: string) =>
         http<unknown>(withQuery(routeUrl('usage:provider-stats', { providerId }), { profileId })),
       dailyStats: (days?: number, profileId?: string) =>

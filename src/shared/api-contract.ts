@@ -58,6 +58,7 @@ export const ADMIN_ROUTE_BINDINGS: Record<IpcChannel, AdminRouteBinding> = {
   'settings:get-all': { method: 'GET', path: '/settings' },
 
   'usage:dashboard': { method: 'GET', path: '/usage/summary' },
+  'usage:cache-stats': { method: 'GET', path: '/usage/cache-stats' },
   'usage:provider-stats': { method: 'GET', path: '/usage/providers/:providerId' },
   'usage:daily-stats': { method: 'GET', path: '/usage/timeseries' },
   'usage:recent-calls': { method: 'GET', path: '/usage/recent' },

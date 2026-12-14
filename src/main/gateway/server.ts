@@ -48,7 +48,7 @@ import {
 } from '../security/masking.js';
 import { compressToolContent } from '../../scheduler/tool-compression.js';
 import { detectLocalResponse, type LocalResponse } from './local-responses.js';
-import { ResponseCache } from './response-cache.js';
+import { ResponseCache, type ResponseCacheStats } from './response-cache.js';
 import {
   filterModelVisibility,
   parseModelVisibility,
@@ -535,6 +535,11 @@ export class GatewayServer {
       url: running ? this.getUrl() : '',
       lastError: this.lastError,
     };
+  }
+
+  /** Live response-cache counters so the usage panel can report the hit rate. */
+  getResponseCacheStats(): ResponseCacheStats {
+    return this.responseCache.stats();
   }
 
   private registerRoutes(): void {

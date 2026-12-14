@@ -36,6 +36,7 @@ export const IPC_CHANNELS = [
   'settings:set',
   'settings:get-all',
   'usage:dashboard',
+  'usage:cache-stats',
   'usage:provider-stats',
   'usage:daily-stats',
   'usage:recent-calls',

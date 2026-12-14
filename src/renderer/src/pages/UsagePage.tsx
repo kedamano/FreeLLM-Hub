@@ -16,6 +16,7 @@ import type {
   CallLogEntry,
   CostSummary,
   ProviderQuotaUsage,
+  ResponseCacheStats,
 } from '../../../shared/types/observability.js';
 
 interface DashboardStats {
@@ -83,6 +84,12 @@ export default function UsagePage() {
     const api = getFreellmApi();
     if (!api) return [];
     return api.usage.quotaUsage();
+  }, [reloadKey]);
+
+  const { data: cacheStats } = useIPC<ResponseCacheStats | null>(async () => {
+    const api = getFreellmApi();
+    if (!api) return null;
+    return api.usage.cacheStats();
   }, [reloadKey]);
 
   const { data: providerSeries } = useIPC(async () => {
@@ -178,6 +185,40 @@ export default function UsagePage() {
             hint={`对比付费基准 ${formatUsd(cost.referenceCostUsd)}（${formatPercent(cost.savedRate, 0)}）`}
             tone="teal"
           />
+        </div>
+      )}
+
+      {cacheStats && (
+        <div className="card mb-6">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-semibold text-surface-800">响应缓存命中</h3>
+            <span className="text-[11px] text-surface-400">
+              进程内缓存 · 当前 {cacheStats.entries} 条
+            </span>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <StatCard
+              label="命中率"
+              value={formatPercent(cacheStats.hits + cacheStats.misses > 0 ? cacheStats.hits / (cacheStats.hits + cacheStats.misses) : 0)}
+              hint={cacheStats.hits + cacheStats.misses > 0 ? '命中 / (命中 + 未命中)' : '暂无统计数据'}
+              tone="teal"
+            />
+            <StatCard
+              label="命中次数"
+              value={formatNumber(cacheStats.hits)}
+              hint="复用缓存的响应数"
+            />
+            <StatCard
+              label="未命中次数"
+              value={formatNumber(cacheStats.misses)}
+              hint="触发上游请求的响应数"
+            />
+            <StatCard
+              label="缓存条目"
+              value={formatNumber(cacheStats.entries)}
+              hint="当前驻留的缓存记录"
+            />
+          </div>
         </div>
       )}
 

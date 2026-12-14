@@ -74,6 +74,7 @@ const api = {
 
   usage: {
     dashboard: (profileId?: string) => invoke('usage:dashboard', profileId),
+    cacheStats: () => invoke('usage:cache-stats'),
     providerStats: (providerId: string, profileId?: string) =>
       invoke('usage:provider-stats', providerId, profileId),
     dailyStats: (days?: number, profileId?: string) => invoke('usage:daily-stats', days, profileId),
