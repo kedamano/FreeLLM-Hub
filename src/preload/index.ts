@@ -110,6 +110,9 @@ const api = {
     switch: (profileId: string) => invoke('profiles:switch', profileId),
     duplicate: (from: string, to: string) => invoke('profiles:duplicate', from, to),
     resetPool: (profileId: string) => invoke('profiles:reset-pool', profileId),
+    exportProfile: (profileId: string) => invoke('profiles:export', profileId),
+    importProfile: (input: { bundle?: unknown; name?: string; activate?: boolean }) =>
+      invoke('profiles:import', input),
   },
 
   routing: {

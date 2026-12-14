@@ -56,6 +56,8 @@ export const IPC_CHANNELS = [
   'profiles:switch',
   'profiles:duplicate',
   'profiles:reset-pool',
+  'profiles:export',
+  'profiles:import',
   'routing:list',
   'routing:create',
   'routing:update',

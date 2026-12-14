@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useProfiles } from '../hooks/useProfiles';
 import { useIPC, getFreellmApi } from '../hooks/useIPC';
 import { ErrorState, LoadingState, EmptyState } from '../components/ErrorBoundary';
@@ -14,14 +14,78 @@ import type { ProfileView } from '../../../shared/types/observability.js';
  * any setting a profile does not override is inherited from 默认配置档.
  */
 export default function ProfilesPage() {
-  const { profiles, active, loading, error, refresh, switchTo, create, rename, remove, resetPool } =
-    useProfiles();
+  const {
+    profiles,
+    active,
+    loading,
+    error,
+    refresh,
+    switchTo,
+    create,
+    rename,
+    remove,
+    resetPool,
+    exportProfile,
+    importProfile,
+  } = useProfiles();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [copyFrom, setCopyFrom] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  const [importText, setImportText] = useState('');
+  const [importName, setImportName] = useState('');
+  const [importActivate, setImportActivate] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleExport = async (profileId: string) => {
+    const result = await exportProfile(profileId);
+    if (!result.ok || !result.bundle) {
+      setMessage({ text: result.error ?? '导出失败', tone: 'err' });
+      return;
+    }
+    const filename = `freellm-profile-${profileId}-${new Date().toISOString().slice(0, 10)}.json`;
+    const blob = new Blob([JSON.stringify(result.bundle, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    setMessage({ text: '已导出不含密钥的配置档文件', tone: 'ok' });
+  };
+
+  const handleImportFile = async (file: File) => {
+    setImportText(await file.text());
+  };
+
+  const submitImport = async () => {
+    const trimmed = importText.trim();
+    if (!trimmed) {
+      setMessage({ text: '请粘贴或上传配置档文件内容', tone: 'err' });
+      return;
+    }
+    setBusy(true);
+    const result = await importProfile({
+      bundle: trimmed,
+      name: importName.trim() || undefined,
+      activate: importActivate,
+    });
+    setBusy(false);
+    if (result.ok) {
+      setImportText('');
+      setImportName('');
+      setImportActivate(false);
+      setMessage(
+        result.importedKeys !== undefined
+          ? { text: `已导入「${result.profile?.name ?? ''}」，共 ${result.importedKeys} 项设置`, tone: 'ok' }
+          : { text: '配置档已导入', tone: 'ok' }
+      );
+    } else {
+      setMessage({ text: result.error ?? '导入失败', tone: 'err' });
+    }
+  };
 
   const { data: providerCount } = useIPC<number>(async () => {
     const api = getFreellmApi();
@@ -116,6 +180,54 @@ export default function ProfilesPage() {
         </p>
       </div>
 
+      <div className="card mb-6">
+        <h3 className="text-sm font-semibold text-surface-800 mb-3">导入配置档</h3>
+        <textarea
+          className="input-field font-mono text-[11px]"
+          rows={6}
+          placeholder="粘贴导出的 JSON 内容，或点击右侧「选择文件」"
+          value={importText}
+          onChange={(event) => setImportText(event.target.value)}
+        />
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <input
+            className="input-field"
+            placeholder="新配置档名称（可选）"
+            value={importName}
+            onChange={(event) => setImportName(event.target.value)}
+            maxLength={40}
+          />
+          <label className="flex items-center gap-1.5 text-xs text-surface-600">
+            <input
+              type="checkbox"
+              checked={importActivate}
+              onChange={(event) => setImportActivate(event.target.checked)}
+            />
+            导入后立即启用
+          </label>
+          <button type="button" className="btn-secondary text-xs" onClick={() => fileInputRef.current?.click()}>
+            选择文件
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void handleImportFile(file);
+              event.target.value = '';
+            }}
+          />
+          <button type="button" className="btn-primary text-xs" disabled={busy} onClick={() => void submitImport()}>
+            导入
+          </button>
+        </div>
+        <p className="mt-2 text-[11px] text-surface-400">
+          导入文件只包含配置档的池配置（启用、地址、参数、额度）；任何疑似密钥字段在导入时都会被剔除，不会写入本地。
+        </p>
+      </div>
+
       <div className="space-y-3">
         {profiles.map((profile) => (
           <ProfileCard
@@ -145,6 +257,9 @@ export default function ProfilesPage() {
             onResetPool={async () => {
               await resetPool(profile.id);
               setMessage({ text: '已重置该配置档的服务商池', tone: 'ok' });
+            }}
+            onExport={async () => {
+              await handleExport(profile.id);
             }}
             onDelete={async () => {
               const result = await remove(profile.id);
@@ -181,6 +296,7 @@ function ProfileCard({
   onSaveEdit,
   onActivate,
   onResetPool,
+  onExport,
   onDelete,
 }: {
   profile: ProfileView;
@@ -191,6 +307,7 @@ function ProfileCard({
   onSaveEdit: (patch: { name?: string; description?: string }) => Promise<void>;
   onActivate: () => Promise<void>;
   onResetPool: () => Promise<void>;
+  onExport: () => Promise<void>;
   onDelete: () => Promise<void>;
 }) {
   const [name, setName] = useState(profile.name);
@@ -273,6 +390,17 @@ function ProfileCard({
                 }}
               >
                 重置服务商池
+              </button>
+              <button
+                type="button"
+                className="btn-ghost text-xs"
+                onClick={async () => {
+                  setBusy(true);
+                  await onExport();
+                  setBusy(false);
+                }}
+              >
+                导出
               </button>
               <button
                 type="button"

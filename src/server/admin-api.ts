@@ -351,6 +351,15 @@ export async function registerAdminApi(app: FastifyInstance, opts: AdminApiOptio
     profileService.resetProfilePool(request.params.id)
   );
 
+  app.get<{ Params: { id: string } }>('/api/profiles/:id/export', async (request) =>
+    profileService.exportProfile(request.params.id)
+  );
+
+  app.post<{ Body: { bundle?: unknown; name?: string; activate?: boolean } }>(
+    '/api/profiles/import',
+    async (request) => profileService.importProfile(request.body ?? {})
+  );
+
   // ─── Routing groups ───────────────────────────────────────────────
   app.get('/api/routing', async () => routingService.listRoutingGroups(scheduler));
 

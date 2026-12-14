@@ -149,6 +149,8 @@ vi.mock('../../src/main/services/profile-service.js', () => ({
   switchProfile: benign,
   duplicateIntoProfile: benign,
   resetProfilePool: benign,
+  exportProfile: benign,
+  importProfile: benign,
 }));
 
 vi.mock('../../src/main/services/routing-service.js', () => ({

@@ -42,4 +42,12 @@ export function registerProfileIpc(scheduler: Scheduler): void {
   registerIpcHandler('profiles:reset-pool', async (_e, profileId?: string) =>
     profileService.resetProfilePool(String(profileId ?? ''))
   );
+
+  registerIpcHandler('profiles:export', async (_e, profileId?: string) =>
+    profileService.exportProfile(String(profileId ?? ''))
+  );
+
+  registerIpcHandler('profiles:import', async (_e, input?: unknown) =>
+    profileService.importProfile((input ?? {}) as Record<string, unknown>)
+  );
 }

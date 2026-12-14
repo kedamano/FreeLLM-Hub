@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getFreellmApi } from './useIPC';
-import type { ProfileView } from '../../../shared/types/observability.js';
+import type {
+  ProfileExportResult,
+  ProfileImportInput,
+  ProfileImportResult,
+  ProfileView,
+} from '../../../shared/types/observability.js';
 
 /** Fired after the active profile changes so every panel reloads the new pool's data. */
 export const PROFILE_CHANGED_EVENT = 'freellm:profile-changed';
@@ -23,6 +28,8 @@ export interface UseProfilesResult {
   ) => Promise<{ ok: boolean; error?: string }>;
   remove: (profileId: string) => Promise<{ ok: boolean; error?: string }>;
   resetPool: (profileId: string) => Promise<{ ok: boolean; error?: string }>;
+  exportProfile: (profileId: string) => Promise<ProfileExportResult>;
+  importProfile: (input: ProfileImportInput) => Promise<ProfileImportResult>;
 }
 
 function notifyProfileChanged(): void {
@@ -132,6 +139,29 @@ export function useProfiles(): UseProfilesResult {
     [refresh]
   );
 
+  const exportProfile = useCallback(
+    async (profileId: string) => {
+      const api = getFreellmApi();
+      if (!api) return { ok: false, error: '不可用' } as ProfileExportResult;
+      return api.profiles.exportProfile(profileId);
+    },
+    []
+  );
+
+  const importProfile = useCallback(
+    async (input: ProfileImportInput) => {
+      const api = getFreellmApi();
+      if (!api) return { ok: false, error: '不可用' } as ProfileImportResult;
+      const result = await api.profiles.importProfile(input);
+      if (result.ok) {
+        notifyProfileChanged();
+        void refresh();
+      }
+      return result;
+    },
+    [refresh]
+  );
+
   return {
     profiles,
     active,
@@ -144,5 +174,7 @@ export function useProfiles(): UseProfilesResult {
     rename,
     remove,
     resetPool,
+    exportProfile,
+    importProfile,
   };
 }

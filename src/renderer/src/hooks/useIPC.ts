@@ -12,6 +12,8 @@ import type {
   OAuthCredentialState,
   OAuthFlowState,
   ProfileActionResult,
+  ProfileExportResult,
+  ProfileImportResult,
   ProfileView,
   RoutingActionResult,
   RoutingGroupView,
@@ -265,6 +267,10 @@ function createHttpApi(): FreeLLMApi {
         }),
       resetPool: (profileId: string) =>
         postJson<{ ok: boolean; cleared?: number }>(routeUrl('profiles:reset-pool', { profileId })),
+      exportProfile: (profileId: string) =>
+        http<ProfileExportResult>(routeUrl('profiles:export', { profileId })),
+      importProfile: (input: { bundle?: unknown; name?: string; activate?: boolean }) =>
+        postJson<ProfileImportResult>(routeUrl('profiles:import'), input),
     },
     routing: {
       list: () => http<RoutingGroupView[]>(routeUrl('routing:list')),

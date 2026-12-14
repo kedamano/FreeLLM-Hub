@@ -12,6 +12,8 @@ import type {
   OAuthCredentialState,
   OAuthFlowState,
   ProfileActionResult,
+  ProfileExportResult,
+  ProfileImportResult,
   ProfileView,
   RoutingActionResult,
   RoutingGroupView,
@@ -159,6 +161,8 @@ declare global {
           to: string
         ) => Promise<{ ok: boolean; copied?: number; error?: string }>;
         resetPool: (profileId: string) => Promise<{ ok: boolean; cleared?: number }>;
+        exportProfile: (profileId: string) => Promise<ProfileExportResult>;
+        importProfile: (input: ProfileImportInput) => Promise<ProfileImportResult>;
       };
       routing: {
         list: () => Promise<RoutingGroupView[]>;

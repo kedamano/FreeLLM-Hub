@@ -302,6 +302,45 @@ export interface ProfileActionResult {
   };
 }
 
+/**
+ * Portable profile bundle. Only the profile-scoped pool configuration is carried —
+ * credentials live in the global encrypted store and are never part of a share package.
+ * Fields whose names look secret (`clientSecret`, `apiKey`, …) are dropped on export and
+ * on import, so a hand-edited file cannot smuggle a plaintext key into the settings table.
+ */
+export interface ProfileExportBundle {
+  format: 'freellm-profile';
+  version: 1;
+  exportedAt: string;
+  profile: {
+    name: string;
+    description: string | null;
+  };
+  settings: Record<string, string>;
+  /** Keys that were present on the source profile but intentionally left out of the bundle. */
+  omittedKeys: string[];
+}
+
+export interface ProfileExportResult {
+  ok: boolean;
+  error?: string;
+  bundle?: ProfileExportBundle;
+}
+
+export interface ProfileImportInput {
+  bundle?: unknown;
+  name?: string;
+  activate?: boolean;
+}
+
+export interface ProfileImportResult {
+  ok: boolean;
+  error?: string;
+  profile?: ProfileView;
+  importedKeys?: number;
+  skippedKeys?: string[];
+}
+
 /** A Magpie-style routing group as shown in the console: name, selection mode and members. */
 export interface RoutingGroupView {
   name: string;

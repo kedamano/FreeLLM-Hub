@@ -77,6 +77,8 @@ export const ADMIN_ROUTE_BINDINGS: Record<IpcChannel, AdminRouteBinding> = {
   'profiles:switch': { method: 'POST', path: '/profiles/:profileId/activate' },
   'profiles:duplicate': { method: 'POST', path: '/profiles/duplicate' },
   'profiles:reset-pool': { method: 'POST', path: '/profiles/:profileId/reset-pool' },
+  'profiles:export': { method: 'GET', path: '/profiles/:profileId/export' },
+  'profiles:import': { method: 'POST', path: '/profiles/import' },
 
   'routing:list': { method: 'GET', path: '/routing' },
   'routing:create': { method: 'POST', path: '/routing' },
