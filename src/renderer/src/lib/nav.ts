@@ -4,6 +4,7 @@ import {
   DashboardIcon,
   ModelIcon,
   ProfileIcon,
+  PlaygroundIcon,
   ProviderIcon,
   RouteIcon,
   SettingsIcon,
@@ -16,6 +17,7 @@ export type Page =
   | 'models'
   | 'usage'
   | 'audit'
+  | 'playground'
   | 'profiles'
   | 'routing'
   | 'settings';
@@ -37,6 +39,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'models', label: '模型目录', icon: ModelIcon },
   { id: 'usage', label: '用量与成本', icon: UsageIcon },
   { id: 'audit', label: '请求审计', icon: AuditIcon },
+  { id: 'playground', label: 'Playground', icon: PlaygroundIcon, hint: '多轮对话测试' },
   { id: 'profiles', label: '配置档', icon: ProfileIcon },
   { id: 'routing', label: '路由组', icon: RouteIcon },
   { id: 'settings', label: '设置', icon: SettingsIcon },

@@ -78,6 +78,7 @@ export const IPC_CHANNELS = [
   'gateway:getToken',
   'gateway:generateToken',
   'gateway:updateConfig',
+  'playground:chat',
   'app:version',
   'app:data-path',
 ] as const;

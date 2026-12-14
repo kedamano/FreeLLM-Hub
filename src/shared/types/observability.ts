@@ -397,3 +397,47 @@ export interface OAuthFlowState {
   error: string | null;
   expiresAt: string;
 }
+
+/**
+ * Contracts for the in-app Playground — an interactive multi-turn chat tester that sends
+ * a conversation straight to the local gateway. Mirrors the shared gateway-chat engine so
+ * the UI, the IPC bridge and the main-process caller all speak one shape.
+ */
+
+export type ChatDialect = 'chat' | 'anthropic' | 'responses';
+
+export interface PlaygroundChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface PlaygroundChatUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  cachedPromptTokens?: number;
+  reasoningTokens?: number;
+}
+
+/** Input the renderer sends for one Playground turn. */
+export interface PlaygroundChatInput {
+  history: PlaygroundChatMessage[];
+  message: string;
+  dialect: ChatDialect;
+  model?: string;
+  maxTokens?: number;
+  temperature?: number;
+  stream?: boolean;
+}
+
+/** Decoded reply from the gateway, same shape as the audit replay result. */
+export interface PlaygroundChatResult {
+  ok: boolean;
+  status: number;
+  model: string | null;
+  content: string;
+  reasoningContent: string;
+  usage: PlaygroundChatUsage | null;
+  durationMs: number;
+  error?: string;
+}

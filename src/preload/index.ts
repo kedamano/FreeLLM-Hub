@@ -151,6 +151,18 @@ const api = {
       invoke('gateway:updateConfig', config),
   },
 
+  playground: {
+    chat: (input: {
+      history: Array<{ role: 'user' | 'assistant'; content: string }>;
+      message: string;
+      dialect: 'chat' | 'anthropic' | 'responses';
+      model?: string;
+      maxTokens?: number;
+      temperature?: number;
+      stream?: boolean;
+    }) => invoke('playground:chat', input),
+  },
+
   app: {
     version: () => invoke('app:version'),
     dataPath: () => invoke('app:data-path'),

@@ -6,6 +6,7 @@ import { registerModelsIpc } from './models.ipc.js';
 import { registerSchedulerIpc } from './scheduler.ipc.js';
 import { registerSettingsIpc } from './settings.ipc.js';
 import { registerUsageIpc } from './usage.ipc.js';
+import { registerPlaygroundIpc } from './playground.ipc.js';
 import { registerProfileIpc } from './profiles.ipc.js';
 import { registerRoutingIpc } from './routing.ipc.js';
 import { registerOAuthIpc } from './oauth.ipc.js';
@@ -23,6 +24,7 @@ export function registerAllIpcHandlers(
   registerSchedulerIpc(scheduler);
   registerSettingsIpc();
   registerUsageIpc(gateway);
+  registerPlaygroundIpc(gateway);
   registerProfileIpc(scheduler);
   registerRoutingIpc(scheduler);
   registerOAuthIpc();

@@ -105,6 +105,8 @@ export const ADMIN_ROUTE_BINDINGS: Record<IpcChannel, AdminRouteBinding> = {
   'gateway:generateToken': { method: 'POST', path: '/gateway/generate-token' },
   'gateway:updateConfig': { method: 'PUT', path: '/gateway/config' },
 
+  'playground:chat': { method: 'POST', path: '/playground/chat' },
+
   'app:version': { method: 'GET', path: '/app/version' },
   'app:data-path': { method: 'GET', path: '/app/data-path' },
 };

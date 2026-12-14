@@ -20,6 +20,8 @@ import type {
   ProviderDailyPoint,
   ProviderQuotaUsage,
   ResponseCacheStats,
+  PlaygroundChatInput,
+  PlaygroundChatResult,
 } from '../../../shared/types/observability.js';
 
 export interface UseIPCReturn<T> {
@@ -322,6 +324,10 @@ function createHttpApi(): FreeLLMApi {
           method: 'PUT',
           body: JSON.stringify(config),
         }),
+    },
+    playground: {
+      chat: (input: PlaygroundChatInput) =>
+        postJson<PlaygroundChatResult>(routeUrl('playground:chat'), input),
     },
     app: {
       version: () => http<string>(routeUrl('app:version')),

@@ -20,6 +20,8 @@ import type {
   ProviderDailyPoint,
   ProviderQuotaUsage,
   ResponseCacheStats,
+  PlaygroundChatInput,
+  PlaygroundChatResult,
 } from '../../shared/types/observability.js';
 
 declare global {
@@ -206,6 +208,9 @@ declare global {
           port?: number;
           authEnabled?: boolean;
         }) => Promise<unknown>;
+      };
+      playground: {
+        chat: (input: PlaygroundChatInput) => Promise<PlaygroundChatResult>;
       };
       app: {
         version: () => Promise<string>;

@@ -8,6 +8,7 @@ import * as schedulerService from '../main/services/scheduler-service.js';
 import * as settingsService from '../main/services/settings-service.js';
 import * as usageService from '../main/services/usage-service.js';
 import { replayRequest } from '../main/services/audit-replay.js';
+import { runPlaygroundChat } from '../main/ipc/playground.ipc.js';
 import * as profileService from '../main/services/profile-service.js';
 import * as routingService from '../main/services/routing-service.js';
 import * as oauthService from '../main/services/oauth-service.js';
@@ -16,6 +17,7 @@ import { getActiveProfileId } from '../core/settings/profile-store.js';
 import { getUpdateService } from '../main/services/update-service.js';
 import { clampDays, normalizeAuditQuery } from '../usage/audit-query.js';
 import type { AuditReplayInput, AuditReplayResult } from '../shared/types/observability.js';
+import type { PlaygroundChatInput, PlaygroundChatResult } from '../shared/types/observability.js';
 import { getAppConfig } from '../core/config/app-config.js';
 import { canRevealCredential, createAdminAuthHook } from './admin-auth.js';
 
@@ -281,6 +283,10 @@ export async function registerAdminApi(app: FastifyInstance, opts: AdminApiOptio
       )
     );
   });
+
+  app.post<{ Body: PlaygroundChatInput }>('/api/playground/chat', async (request, reply) =>
+    sendValue(reply, await runPlaygroundChat(gateway, request.body ?? ({} as PlaygroundChatInput)))
+  );
 
   app.post<{ Body: { format?: 'csv' | 'jsonl'; profileId?: string; limit?: number } }>(
     '/api/usage/export',

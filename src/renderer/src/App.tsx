@@ -6,6 +6,7 @@ import ProvidersPage from './pages/ProvidersPage';
 import ModelsPage from './pages/ModelsPage';
 import UsagePage from './pages/UsagePage';
 import AuditPage from './pages/AuditPage';
+import PlaygroundPage from './pages/PlaygroundPage';
 import ProfilesPage from './pages/ProfilesPage';
 import RoutingPage from './pages/RoutingPage';
 import SettingsPage from './pages/SettingsPage';
@@ -46,6 +47,7 @@ export default function App() {
           {currentPage === 'models' && <ModelsPage />}
           {currentPage === 'usage' && <UsagePage />}
           {currentPage === 'audit' && <AuditPage />}
+          {currentPage === 'playground' && <PlaygroundPage />}
           {currentPage === 'profiles' && <ProfilesPage />}
           {currentPage === 'routing' && <RoutingPage />}
           {currentPage === 'settings' && <SettingsPage />}
