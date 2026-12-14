@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { routeUrl } from '../../../shared/api-contract.js';
 import type {
   AuditDetailResult,
+  AuditReplayInput,
+  AuditReplayResult,
   UpdateStateView,
   AuditListResult,
   AuditQuery,
@@ -221,6 +223,8 @@ function createHttpApi(): FreeLLMApi {
         }),
       auditDetail: (requestId: string) =>
         http<AuditDetailResult | null>(routeUrl('usage:audit-detail', { requestId })),
+      auditReplay: (input: AuditReplayInput) =>
+        postJson<AuditReplayResult>(routeUrl('usage:audit-replay'), input),
       auditSummary: (days?: number, profileId?: string) =>
         http<AuditSummary>(withQuery(routeUrl('usage:audit-summary'), { days, profileId })),
       exportLogs: (input?: { format?: 'csv' | 'jsonl'; profileId?: string; limit?: number }) =>

@@ -2,6 +2,8 @@
 
 import type {
   AuditDetailResult,
+  AuditReplayInput,
+  AuditReplayResult,
   UpdateStateView,
   AuditListResult,
   AuditQuery,
@@ -118,6 +120,7 @@ declare global {
         dailyByProvider: (days?: number, profileId?: string) => Promise<ProviderDailyPoint[]>;
         auditList: (query?: AuditQuery) => Promise<AuditListResult>;
         auditDetail: (requestId: string) => Promise<AuditDetailResult | null>;
+        auditReplay: (input: AuditReplayInput) => Promise<AuditReplayResult>;
         auditSummary: (days?: number, profileId?: string) => Promise<AuditSummary>;
         exportLogs: (input?: {
           format?: 'csv' | 'jsonl';

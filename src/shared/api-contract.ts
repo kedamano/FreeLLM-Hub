@@ -65,6 +65,7 @@ export const ADMIN_ROUTE_BINDINGS: Record<IpcChannel, AdminRouteBinding> = {
   'usage:daily-by-provider': { method: 'GET', path: '/usage/timeseries-by-provider' },
   'usage:audit-list': { method: 'POST', path: '/audit/list' },
   'usage:audit-detail': { method: 'GET', path: '/audit/requests/:requestId' },
+  'usage:audit-replay': { method: 'POST', path: '/audit/replay' },
   'usage:audit-summary': { method: 'GET', path: '/audit/summary' },
 
   'profiles:list': { method: 'GET', path: '/profiles' },

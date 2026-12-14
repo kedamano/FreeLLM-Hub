@@ -43,6 +43,7 @@ export const IPC_CHANNELS = [
   'usage:daily-by-provider',
   'usage:audit-list',
   'usage:audit-detail',
+  'usage:audit-replay',
   'usage:audit-summary',
   'usage:export-logs',
   'usage:wipe-data',

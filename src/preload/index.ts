@@ -84,6 +84,14 @@ const api = {
       invoke('usage:daily-by-provider', days, profileId),
     auditList: (query?: Record<string, unknown>) => invoke('usage:audit-list', query),
     auditDetail: (requestId: string) => invoke('usage:audit-detail', requestId),
+    auditReplay: (input: {
+      requestId: string;
+      message: string;
+      model?: string;
+      maxTokens?: number;
+      temperature?: number;
+      stream?: boolean;
+    }) => invoke('usage:audit-replay', input),
     auditSummary: (days?: number, profileId?: string) => invoke('usage:audit-summary', days, profileId),
     exportLogs: (input?: { format?: 'csv' | 'jsonl'; profileId?: string; limit?: number }) =>
       invoke('usage:export-logs', input),

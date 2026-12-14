@@ -7,6 +7,7 @@ import * as modelService from '../main/services/model-service.js';
 import * as schedulerService from '../main/services/scheduler-service.js';
 import * as settingsService from '../main/services/settings-service.js';
 import * as usageService from '../main/services/usage-service.js';
+import { replayRequest } from '../main/services/audit-replay.js';
 import * as profileService from '../main/services/profile-service.js';
 import * as routingService from '../main/services/routing-service.js';
 import * as oauthService from '../main/services/oauth-service.js';
@@ -14,6 +15,7 @@ import { exportCallLogs, wipeUserData } from '../usage/data-governance.js';
 import { getActiveProfileId } from '../core/settings/profile-store.js';
 import { getUpdateService } from '../main/services/update-service.js';
 import { clampDays, normalizeAuditQuery } from '../usage/audit-query.js';
+import type { AuditReplayInput, AuditReplayResult } from '../shared/types/observability.js';
 import { getAppConfig } from '../core/config/app-config.js';
 import { canRevealCredential, createAdminAuthHook } from './admin-auth.js';
 
@@ -226,6 +228,51 @@ export async function registerAdminApi(app: FastifyInstance, opts: AdminApiOptio
     async (request, reply) =>
       sendValue(reply, usageService.auditDetail(request.params.requestId))
   );
+
+  app.post<{ Body: AuditReplayInput }>('/api/audit/replay', async (request, reply) => {
+    const body = request.body ?? ({} as AuditReplayInput);
+    const detail = usageService.auditDetail(String(body.requestId ?? ''));
+    if (!detail) {
+      return sendValue(reply, {
+        ok: false,
+        status: 0,
+        model: null,
+        content: '',
+        reasoningContent: '',
+        usage: null,
+        durationMs: 0,
+        error: '找不到该请求的审计记录',
+      } satisfies AuditReplayResult);
+    }
+
+    const url = gateway.getGatewayUrl();
+    if (!url || !gateway.getStatus().running) {
+      return sendValue(reply, {
+        ok: false,
+        status: 0,
+        model: null,
+        content: '',
+        reasoningContent: '',
+        usage: null,
+        durationMs: 0,
+        error: '网关未运行，无法重放',
+      } satisfies AuditReplayResult);
+    }
+
+    return sendValue(
+      reply,
+      await replayRequest(
+        { url, token: gateway.getToken() },
+        {
+          requestedModel: detail.request.requestedModel,
+          route: detail.request.route,
+          stream: detail.request.stream,
+          params: detail.request.params,
+        },
+        body
+      )
+    );
+  });
 
   app.post<{ Body: { format?: 'csv' | 'jsonl'; profileId?: string; limit?: number } }>(
     '/api/usage/export',

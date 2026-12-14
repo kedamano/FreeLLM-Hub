@@ -1,6 +1,6 @@
 import type { Scheduler } from '../../scheduler/scheduler.js';
 import type { WindowManager } from '../window-manager.js';
-import type { GatewayServer } from '../gateway/server.js';
+import type { GatewayManager } from '../gateway/gateway-manager.js';
 import { registerProvidersIpc, applyPersistedProviderEnabled } from './providers.ipc.js';
 import { registerModelsIpc } from './models.ipc.js';
 import { registerSchedulerIpc } from './scheduler.ipc.js';
@@ -15,14 +15,14 @@ import { registerAppIpc } from './app.ipc.js';
 export function registerAllIpcHandlers(
   scheduler: Scheduler,
   _windowManager: WindowManager,
-  _gatewayServer: GatewayServer | null
+  gateway: GatewayManager
 ): void {
   applyPersistedProviderEnabled();
   registerProvidersIpc(scheduler);
   registerModelsIpc();
   registerSchedulerIpc(scheduler);
   registerSettingsIpc();
-  registerUsageIpc();
+  registerUsageIpc(gateway);
   registerProfileIpc(scheduler);
   registerRoutingIpc(scheduler);
   registerOAuthIpc();

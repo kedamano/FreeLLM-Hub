@@ -63,7 +63,7 @@ export class AppLifecycle {
     }
     this.disposeLogRetention = startLogRetentionSchedule();
     this.setupSecondInstance();
-    registerAllIpcHandlers(this.scheduler, this.windowManager, this.gatewayManager.getGatewayServer());
+    registerAllIpcHandlers(this.scheduler, this.windowManager, this.gatewayManager);
 
     this.registerGatewayIpc();
   }

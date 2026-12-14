@@ -117,6 +117,35 @@ export interface AuditDetailResult {
   events: RequestAuditEvent[];
 }
 
+/** Parameters the audit trail records (never the messages) and a replay reuses as defaults. */
+export interface AuditReplayInput {
+  requestId: string;
+  message: string;
+  model?: string;
+  maxTokens?: number;
+  temperature?: number;
+  stream?: boolean;
+}
+
+export interface AuditReplayUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  cachedPromptTokens?: number;
+  reasoningTokens?: number;
+}
+
+export interface AuditReplayResult {
+  ok: boolean;
+  status: number;
+  model: string | null;
+  content: string;
+  reasoningContent: string;
+  usage: AuditReplayUsage | null;
+  durationMs: number;
+  error?: string;
+}
+
 export interface AuditSummary {
   windowDays: number;
   requests: number;

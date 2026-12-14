@@ -9,6 +9,7 @@ import { formatDuration, formatNumber, formatPercent, formatTimestamp, formatUsd
 import type {
   AuditDetailResult,
   AuditListResult,
+  AuditReplayResult,
   AuditStatus,
   AuditSummary,
   RequestAuditRecord,
@@ -497,6 +498,200 @@ function AuditDetailPanel({ detail }: { detail: AuditDetailResult }) {
         })}
         {events.length === 0 && <EmptyState message="没有事件记录" />}
       </ol>
+
+      <ReplayPanel key={request.requestId} detail={detail} />
+    </div>
+  );
+}
+
+/** Route → what the replay form should say it will exercise. */
+function replayDialect(route: string): { label: string; hint: string } {
+  if (route.endsWith('/messages')) {
+    return { label: 'Anthropic Messages', hint: '将以 /v1/messages 方言重放，同时验证协议翻译' };
+  }
+  if (route.endsWith('/responses')) {
+    return { label: 'OpenAI Responses', hint: '将以 /v1/responses 方言重放，同时验证协议翻译' };
+  }
+  return { label: 'Chat Completions', hint: '将以 /v1/chat/completions 重放' };
+}
+
+function paramNumber(params: Record<string, unknown> | null, key: string): string {
+  const value = params?.[key];
+  return typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
+}
+
+function ReplayPanel({ detail }: { detail: AuditDetailResult }) {
+  const { request } = detail;
+  const dialect = replayDialect(request.route);
+  const [open, setOpen] = useState(false);
+  const [message, setMessage] = useState('');
+  const [model, setModel] = useState(request.requestedModel ?? '');
+  const [maxTokens, setMaxTokens] = useState(paramNumber(request.params, 'maxTokens'));
+  const [temperature, setTemperature] = useState(paramNumber(request.params, 'temperature'));
+  const [stream, setStream] = useState(request.stream);
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<AuditReplayResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    const api = getFreellmApi();
+    if (!api) return;
+    if (!message.trim()) {
+      setError('请先输入要重放的消息');
+      return;
+    }
+    setRunning(true);
+    setError(null);
+    setResult(null);
+    try {
+      const parsedMaxTokens = Number(maxTokens);
+      const parsedTemperature = Number(temperature);
+      const value = await api.usage.auditReplay({
+        requestId: request.requestId,
+        message: message.trim(),
+        model: model.trim() || undefined,
+        maxTokens:
+          maxTokens.trim() && Number.isFinite(parsedMaxTokens) && parsedMaxTokens > 0
+            ? parsedMaxTokens
+            : undefined,
+        temperature:
+          temperature.trim() && Number.isFinite(parsedTemperature) ? parsedTemperature : undefined,
+        stream,
+      });
+      setResult(value);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '重放失败');
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <div className="mt-4 rounded-lg border border-surface-100">
+      <button
+        type="button"
+        className="flex w-full items-center justify-between px-3 py-2 text-left"
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="font-medium text-surface-700">重放这条请求</span>
+        <span className="text-[10px] text-surface-400">
+          {dialect.label} · {open ? '收起' : '展开'}
+        </span>
+      </button>
+
+      {open && (
+        <div className="border-t border-surface-100 p-3 space-y-2">
+          <p className="text-[11px] text-surface-500">
+            审计只保存参数指纹、从不保存消息正文；{dialect.hint}，可用来对比路由与模型表现。
+          </p>
+          <textarea
+            className="input-field min-h-24 w-full"
+            placeholder="输入要发送给网关的消息"
+            value={message}
+            onChange={(event) => setMessage(event.target.value)}
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <label className="text-[11px] text-surface-500">
+              模型
+              <input
+                className="input-field mt-1 w-full font-mono"
+                placeholder="自动选择"
+                value={model}
+                onChange={(event) => setModel(event.target.value)}
+              />
+            </label>
+            <label className="text-[11px] text-surface-500">
+              最大 Tokens
+              <input
+                className="input-field mt-1 w-full"
+                inputMode="numeric"
+                placeholder="默认"
+                value={maxTokens}
+                onChange={(event) => setMaxTokens(event.target.value)}
+              />
+            </label>
+            <label className="text-[11px] text-surface-500">
+              温度
+              <input
+                className="input-field mt-1 w-full"
+                inputMode="decimal"
+                placeholder="默认"
+                value={temperature}
+                onChange={(event) => setTemperature(event.target.value)}
+              />
+            </label>
+            <label className="flex items-center gap-1.5 pt-4 text-[11px] text-surface-600">
+              <input
+                type="checkbox"
+                checked={stream}
+                onChange={(event) => setStream(event.target.checked)}
+              />
+              流式重放
+            </label>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="btn-primary text-xs"
+              disabled={running}
+              onClick={() => void submit()}
+            >
+              {running ? '重放中…' : '发送重放'}
+            </button>
+            {result && (
+              <span className="text-[11px] text-surface-500">
+                {result.ok ? '成功' : '失败'} · HTTP {result.status || '—'} ·{' '}
+                {formatDuration(result.durationMs)}
+              </span>
+            )}
+          </div>
+
+          {error && (
+            <div className="rounded border border-red-100 bg-red-50 px-2 py-1.5 text-red-700">
+              {error}
+            </div>
+          )}
+
+          {result && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-surface-500">
+                <span>模型：{result.model ?? '—'}</span>
+                {result.usage && (
+                  <span>
+                    Tokens：{result.usage.promptTokens} + {result.usage.completionTokens} ={' '}
+                    {result.usage.totalTokens}
+                  </span>
+                )}
+                {result.usage?.cachedPromptTokens ? (
+                  <span>缓存命中：{result.usage.cachedPromptTokens}</span>
+                ) : null}
+                {result.usage?.reasoningTokens ? (
+                  <span>推理：{result.usage.reasoningTokens}</span>
+                ) : null}
+              </div>
+              {result.reasoningContent && (
+                <details className="text-[11px] text-surface-600">
+                  <summary className="cursor-pointer">思考内容</summary>
+                  <pre className="mt-1 whitespace-pre-wrap break-words rounded bg-surface-50 p-2">
+                    {result.reasoningContent}
+                  </pre>
+                </details>
+              )}
+              {result.content && (
+                <pre className="whitespace-pre-wrap break-words rounded bg-surface-50 p-2 text-[11px] text-surface-700">
+                  {result.content}
+                </pre>
+              )}
+              {result.error && (
+                <div className="rounded border border-red-100 bg-red-50 px-2 py-1.5 text-red-700">
+                  {result.error}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

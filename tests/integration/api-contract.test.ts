@@ -189,6 +189,7 @@ describe('API contract coverage', () => {
         gateway: {
           getStatus: () => ({ running: false }),
           getToken: () => 'tok',
+          getGatewayUrl: () => null,
           generateToken: async () => 'tok',
           updateConfig: async () => ({ success: true }),
         } as never,
