@@ -29,6 +29,8 @@ export const IPC_CHANNELS = [
   'models:get',
   'models:discover',
   'models:refresh',
+  'models:visibility-get',
+  'models:visibility-set',
   'scheduler:status',
   'scheduler:reset-circuit',
   'scheduler:reset-all-circuits',

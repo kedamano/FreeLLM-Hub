@@ -115,6 +115,11 @@ vi.mock('../../src/main/services/model-service.js', () => ({
   discoverAllModels: benign,
 }));
 
+vi.mock('../../src/main/services/model-visibility-service.js', () => ({
+  getModelVisibility: () => ({ hidden: [], aliases: {} }),
+  saveModelVisibility: benign,
+}));
+
 vi.mock('../../src/main/services/scheduler-service.js', () => ({
   schedulerStatus: benign,
   resetCircuit: benign,

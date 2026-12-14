@@ -4,6 +4,7 @@ import type { GatewayManager } from '../main/gateway/gateway-manager.js';
 import { redactSecrets } from '../main/security/secret-redaction.js';
 import * as providerService from '../main/services/provider-service.js';
 import * as modelService from '../main/services/model-service.js';
+import * as modelVisibilityService from '../main/services/model-visibility-service.js';
 import * as schedulerService from '../main/services/scheduler-service.js';
 import * as settingsService from '../main/services/settings-service.js';
 import * as usageService from '../main/services/usage-service.js';
@@ -185,6 +186,11 @@ export async function registerAdminApi(app: FastifyInstance, opts: AdminApiOptio
 
   app.post('/api/models/discover', async () => modelService.discoverAllModels());
   app.post('/api/models/refresh', async () => modelService.collectModels());
+
+  app.get('/api/models/visibility', async () => modelVisibilityService.getModelVisibility());
+  app.put<{ Body: unknown }>('/api/models/visibility', async (request) =>
+    modelVisibilityService.saveModelVisibility((request.body ?? {}) as { hidden?: unknown; aliases?: unknown })
+  );
 
   // ─── Usage ─────────────────────────────────────────────────────────
   app.get('/api/usage/summary', async (_request, reply) => sendValue(reply, usageService.usageDashboard()));

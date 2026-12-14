@@ -58,6 +58,9 @@ const api = {
     get: (providerId: string, modelId: string) => invoke('models:get', providerId, modelId),
     discover: () => invoke('models:discover'),
     refresh: () => invoke('models:refresh'),
+    visibilityGet: () => invoke('models:visibility-get'),
+    visibilitySet: (input: { hidden?: string[]; aliases?: Record<string, string> }) =>
+      invoke('models:visibility-set', input),
   },
 
   scheduler: {

@@ -48,6 +48,8 @@ export const ADMIN_ROUTE_BINDINGS: Record<IpcChannel, AdminRouteBinding> = {
   'models:get': { method: 'GET', path: '/models/:providerId/:modelId' },
   'models:discover': { method: 'POST', path: '/models/discover' },
   'models:refresh': { method: 'POST', path: '/models/refresh' },
+  'models:visibility-get': { method: 'GET', path: '/models/visibility' },
+  'models:visibility-set': { method: 'PUT', path: '/models/visibility' },
 
   'scheduler:status': { method: 'GET', path: '/scheduler/status' },
   'scheduler:reset-circuit': { method: 'POST', path: '/scheduler/reset-circuit' },

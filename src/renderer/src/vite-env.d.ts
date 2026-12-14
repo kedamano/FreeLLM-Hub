@@ -22,6 +22,8 @@ import type {
   ResponseCacheStats,
   PlaygroundChatInput,
   PlaygroundChatResult,
+  ModelVisibilityActionResult,
+  ModelVisibilityView,
 } from '../../shared/types/observability.js';
 
 declare global {
@@ -109,6 +111,11 @@ declare global {
         get: (providerId: string, modelId: string) => Promise<unknown>;
         discover: () => Promise<unknown[]>;
         refresh: () => Promise<unknown[]>;
+        visibilityGet: () => Promise<ModelVisibilityView>;
+        visibilitySet: (input: {
+          hidden?: string[];
+          aliases?: Record<string, string>;
+        }) => Promise<ModelVisibilityActionResult>;
       };
       scheduler: {
         status: () => Promise<unknown>;

@@ -366,6 +366,32 @@ export interface RoutingActionResult {
   group?: RoutingGroupView;
 }
 
+/** A discovered model as surfaced to the admin visibility manager. */
+export interface ModelVisibilityItem {
+  /** Real provider/model id, even when the client sees an alias. */
+  id: string;
+  providerId: string;
+  providerName?: string;
+  displayName: string;
+  /** True when the model is currently hidden from `/v1/models` discovery. */
+  hidden: boolean;
+  /** Public client-facing alias, when this model is aliased. */
+  alias?: string;
+}
+
+/** The persisted model-visibility configuration as managed from the UI. */
+export interface ModelVisibilityView {
+  hidden: string[];
+  aliases: Record<string, string>;
+}
+
+/** Result of saving a model-visibility configuration. */
+export interface ModelVisibilityActionResult {
+  ok: boolean;
+  error?: string;
+  visibility?: ModelVisibilityView;
+}
+
 /** Application self-update state, as the updater reports it to any surface. */
 export interface UpdateStateView {
   phase: 'idle' | 'checking' | 'not-available' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported';

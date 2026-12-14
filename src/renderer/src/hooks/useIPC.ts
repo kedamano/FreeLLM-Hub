@@ -22,6 +22,8 @@ import type {
   ResponseCacheStats,
   PlaygroundChatInput,
   PlaygroundChatResult,
+  ModelVisibilityActionResult,
+  ModelVisibilityView,
 } from '../../../shared/types/observability.js';
 
 export interface UseIPCReturn<T> {
@@ -193,6 +195,12 @@ function createHttpApi(): FreeLLMApi {
         http<unknown>(routeUrl('models:get', { providerId, modelId })),
       discover: () => postJson<unknown[]>(routeUrl('models:discover')),
       refresh: () => postJson<unknown[]>(routeUrl('models:refresh')),
+      visibilityGet: () => http<ModelVisibilityView>(routeUrl('models:visibility-get')),
+      visibilitySet: (input: { hidden?: string[]; aliases?: Record<string, string> }) =>
+        http<ModelVisibilityActionResult>(routeUrl('models:visibility-set'), {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        }),
     },
     scheduler: {
       status: () => http<unknown>(routeUrl('scheduler:status')),

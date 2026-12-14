@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useIPC, getFreellmApi } from '../hooks/useIPC';
 import { useQueryParam } from '../hooks/useQueryParam';
 import { unwrapIpcList } from '../lib/ipc-result';
 import { LoadingState, ErrorState, EmptyState } from '../components/ErrorBoundary';
 import PaginationBar from '../components/PaginationBar';
 import type { ModelCapabilities } from '../../../shared/types/index.js';
+import type { ModelVisibilityView } from '../../../shared/types/observability.js';
 
 interface ModelPricing {
   type: string;
@@ -44,6 +45,14 @@ export default function ModelsPage() {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
 
+  // Visibility / alias management state, kept local until the user hits Save.
+  const [manage, setManage] = useState(false);
+  const [visibility, setVisibility] = useState<ModelVisibilityView>({ hidden: [], aliases: {} });
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+  const [aliasDraft, setAliasDraft] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
+
   const {
     data: modelsData,
     loading,
@@ -54,6 +63,78 @@ export default function ModelsPage() {
     if (!api) return [];
     return unwrapIpcList<ModelInfo>(await api.models.list());
   });
+
+  const { refetch: refetchVisibility } = useIPC<ModelVisibilityView>(async () => {
+    const api = getFreellmApi();
+    if (!api) return { hidden: [], aliases: {} };
+    return api.models.visibilityGet();
+  }, []);
+
+  // When management turns on, hydrate the draft from the persisted visibility config.
+  useEffect(() => {
+    if (!manage) return;
+    let cancelled = false;
+    const api = getFreellmApi();
+    if (!api) return;
+    void api.models.visibilityGet().then((view) => {
+      if (cancelled) return;
+      setVisibility(view);
+      setHiddenIds(new Set(view.hidden));
+      setAliasDraft({ ...view.aliases });
+      setMessage(null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [manage]);
+
+  const toggleHidden = (id: string) => {
+    setHiddenIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    setMessage(null);
+  };
+
+  const setAlias = (id: string, value: string) => {
+    setAliasDraft((prev) => {
+      const next = { ...prev };
+      if (value.trim()) next[id] = value.trim();
+      else delete next[id];
+      return next;
+    });
+    setMessage(null);
+  };
+
+  const saveVisibility = async () => {
+    setSaving(true);
+    const api = getFreellmApi();
+    let result: { ok: boolean; error?: string; visibility?: ModelVisibilityView } = {
+      ok: false,
+      error: '不可用',
+    };
+    if (api) {
+      result = await api.models.visibilitySet({
+        hidden: Array.from(hiddenIds),
+        aliases: aliasDraft,
+      });
+    }
+    setSaving(false);
+    if (result.ok) {
+      setVisibility(result.visibility ?? visibility);
+      setMessage({ text: '模型可见性已保存', tone: 'ok' });
+      void refetchVisibility();
+    } else {
+      setMessage({ text: result.error ?? '保存失败', tone: 'err' });
+    }
+  };
+
+  const exitManage = () => {
+    setManage(false);
+    setMessage(null);
+  };
 
   const models = useMemo(() => modelsData ?? [], [modelsData]);
 
@@ -122,9 +203,35 @@ export default function ModelsPage() {
               : `已发现 ${models.length} 个可用模型`}
           </p>
         </div>
-        <button onClick={refetch} className="btn-secondary shrink-0 text-xs">
-          刷新
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          {manage && (
+            <button type="button" className="btn-primary text-xs" disabled={saving} onClick={() => void saveVisibility()}>
+              {saving ? '保存中…' : '保存可见性'}
+            </button>
+          )}
+          {manage ? (
+            <button type="button" className="btn-secondary text-xs" onClick={exitManage}>
+              完成
+            </button>
+          ) : (
+            <button onClick={refetch} className="btn-secondary text-xs">
+              刷新
+            </button>
+          )}
+          <button
+            type="button"
+            className={`text-xs ${manage ? 'btn-primary' : 'btn-ghost'}`}
+            aria-pressed={manage}
+            onClick={() => setManage((prev) => !prev)}
+          >
+            可见性管理
+          </button>
+          {message && (
+            <span className={`text-xs ${message.tone === 'ok' ? 'text-green-600' : 'text-red-600'}`}>
+              {message.text}
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Filter bar */}
@@ -202,6 +309,12 @@ export default function ModelsPage() {
         )}
       </div>
 
+      {manage && (
+        <p className="mb-3 text-[11px] text-surface-400">
+          管理模式下：勾选“对客户端隐藏”会从 <code>/v1/models</code> 中移除该模型；填写“对外别名”后，客户端请求别名会被映射回真实模型。改完点“保存可见性”生效。
+        </p>
+      )}
+
       {/* Grid */}
       <div className="min-h-0 flex-1 overflow-y-auto pr-1">
         {paged.length === 0 ? (
@@ -217,6 +330,11 @@ export default function ModelsPage() {
                 key={`${model.providerId}-${model.id}`}
                 model={model}
                 providerLabel={model.providerName || model.providerId}
+                managing={manage}
+                hidden={hiddenIds.has(model.id)}
+                alias={aliasDraft[model.id] ?? ''}
+                onToggleHidden={() => toggleHidden(model.id)}
+                onSetAlias={(value) => setAlias(model.id, value)}
               />
             ))}
           </div>
@@ -246,7 +364,23 @@ export default function ModelsPage() {
 
 // ─── Model Card ──────────────────────────────────────────────────────
 
-function ModelCard({ model, providerLabel }: { model: ModelInfo; providerLabel?: string }) {
+function ModelCard({
+  model,
+  providerLabel,
+  managing = false,
+  hidden = false,
+  alias = '',
+  onToggleHidden,
+  onSetAlias,
+}: {
+  model: ModelInfo;
+  providerLabel?: string;
+  managing?: boolean;
+  hidden?: boolean;
+  alias?: string;
+  onToggleHidden?: () => void;
+  onSetAlias?: (value: string) => void;
+}) {
   const supports: Array<{ label: string; className: string }> = [];
   if (model.capabilities?.supportsStreaming) supports.push({ label: '流式', className: 'badge-gray' });
   if (model.capabilities?.supportsVision) supports.push({ label: '视觉', className: 'badge-blue' });
@@ -290,6 +424,29 @@ function ModelCard({ model, providerLabel }: { model: ModelInfo; providerLabel?:
               {s.label}
             </span>
           ))}
+        </div>
+      )}
+      {managing && (
+        <div className="mt-3 border-t border-surface-100 pt-2.5">
+          <label className="flex items-center gap-2 text-[11px]">
+            <input
+              type="checkbox"
+              className="accent-surface-700"
+              checked={hidden}
+              onChange={() => onToggleHidden?.()}
+            />
+            <span className="text-surface-600">对客户端隐藏</span>
+            {hidden && <span className="badge-gray">已隐藏</span>}
+          </label>
+          <label className="mt-2 block">
+            <span className="text-[11px] text-surface-400">对外别名</span>
+            <input
+              className="input-field mt-1 text-xs font-mono"
+              placeholder="留空表示不改名"
+              value={alias}
+              onChange={(event) => onSetAlias?.(event.target.value)}
+            />
+          </label>
         </div>
       )}
     </div>
