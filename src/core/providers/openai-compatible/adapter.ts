@@ -415,6 +415,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     const maxAttempts = Math.max(1, this.credentials.length);
     let response: Response | undefined;
     let tokenRetried = false;
+    const proxyUrls = options?.proxyUrls ?? this.proxyUrls();
     for (let attempt = 0; ; attempt++) {
       try {
         response = await fetchWithProxy(`${this.baseUrl}/chat/completions`, {
@@ -422,7 +423,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
           headers: await this.buildRequestHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(body),
           signal: withRequestTimeout(options?.signal),
-        }, this.proxyUrls());
+        }, proxyUrls);
       } catch (err) {
         throw mapNetworkError(this.providerId, err);
       }
@@ -482,6 +483,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     const maxAttempts = Math.max(1, this.credentials.length);
     let response: Response | undefined;
     let tokenRetried = false;
+    const proxyUrls = options?.proxyUrls ?? this.proxyUrls();
     for (let attempt = 0; ; attempt++) {
       try {
         response = await fetchWithProxy(`${this.baseUrl}/chat/completions`, {
@@ -489,7 +491,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
           headers: await this.buildRequestHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(body),
           signal: withRequestTimeout(options?.signal),
-        }, this.proxyUrls());
+        }, proxyUrls);
       } catch (err) {
         throw mapNetworkError(this.providerId, err);
       }

@@ -42,6 +42,7 @@ export default function RoutingPage() {
   const [name, setName] = useState('');
   const [mode, setMode] = useState('smart');
   const [members, setMembers] = useState('');
+  const [proxy, setProxy] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -55,6 +56,7 @@ export default function RoutingPage() {
     setName('');
     setMode('smart');
     setMembers('');
+    setProxy('');
     setEditing(null);
   };
 
@@ -72,8 +74,8 @@ export default function RoutingPage() {
     let result: { ok: boolean; error?: string } = { ok: false, error: '不可用' };
     if (api) {
       result = editing
-        ? await api.routing.update(editing, { mode, members: parsedMembers })
-        : await api.routing.create({ name: name.trim(), mode, members: parsedMembers });
+        ? await api.routing.update(editing, { mode, members: parsedMembers, proxy })
+        : await api.routing.create({ name: name.trim(), mode, members: parsedMembers, proxy });
     }
     setBusy(false);
     if (result.ok) {
@@ -90,6 +92,7 @@ export default function RoutingPage() {
     setName(group.name);
     setMode(group.mode);
     setMembers(group.members.join('\n'));
+    setProxy(group.proxy ?? '');
     setMessage(null);
   };
 
@@ -150,6 +153,12 @@ export default function RoutingPage() {
               value={members}
               onChange={(event) => setMembers(event.target.value)}
             />
+            <input
+              className="input-field mt-3 font-mono text-xs"
+              placeholder="出口代理（可选），例如 http://127.0.0.1:7890，多个用逗号分隔"
+              value={proxy}
+              onChange={(event) => setProxy(event.target.value)}
+            />
             <div className="mt-3 flex items-center gap-3">
               <button type="button" className="btn-primary text-xs" disabled={busy} onClick={() => void submit()}>
                 {busy ? '保存中…' : editing ? '保存修改' : '创建'}
@@ -177,6 +186,11 @@ export default function RoutingPage() {
                       <h3 className="text-sm font-semibold text-surface-800">group/{group.name}</h3>
                       <span className="badge-blue">{modeLabel(group.mode)}</span>
                       <span className="badge-gray">{group.members.length} 个成员</span>
+                      {group.proxy ? (
+                        <span className="badge-yellow" title={`该组请求统一经出口代理：${group.proxy}`}>
+                          代理出口
+                        </span>
+                      ) : null}
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1">
                       {group.members.map((member) => (
@@ -207,6 +221,7 @@ export default function RoutingPage() {
               <li>在任意 OpenAI 兼容客户端把 model 填成 <code>group/组名</code>，网关会按模式挑选真实成员。</li>
               <li>成员不可用（额度耗尽、熔断、被禁用）时自动跳过；全部不可用则回落到普通自动调度。</li>
               <li>轮询模式对同一会话锁定成员，命中服务商侧的提示缓存；换会话才轮换。</li>
+              <li>给路由组配置出口代理后，该组所有请求（含流式）都经该代理出网，可绕开按 IP 的限流；留空则使用各成员自身的代理设置。</li>
             </ul>
           </div>
         </>

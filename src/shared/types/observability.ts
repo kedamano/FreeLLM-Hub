@@ -348,11 +348,15 @@ export interface ProfileImportResult {
   skippedKeys?: string[];
 }
 
-/** A Magpie-style routing group as shown in the console: name, selection mode and members. */
+/**
+ * A Magpie-style routing group as shown in the console: name, selection mode and members.
+ * `proxy` is the group's optional outbound proxy (lane exit); it is stored on-machine only.
+ */
 export interface RoutingGroupView {
   name: string;
   mode: string;
   members: string[];
+  proxy?: string;
 }
 
 /** Result of creating or updating a routing group. */

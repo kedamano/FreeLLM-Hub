@@ -377,12 +377,12 @@ export async function registerAdminApi(app: FastifyInstance, opts: AdminApiOptio
   // ─── Routing groups ───────────────────────────────────────────────
   app.get('/api/routing', async () => routingService.listRoutingGroups(scheduler));
 
-  app.post<{ Body: { name?: string; mode?: string; members?: string[] } }>(
+  app.post<{ Body: { name?: string; mode?: string; members?: string[]; proxy?: string } }>(
     '/api/routing',
     async (request) => routingService.createRoutingGroup(scheduler, request.body ?? {})
   );
 
-  app.put<{ Params: { groupName: string }; Body: { mode?: string; members?: string[] } }>(
+  app.put<{ Params: { groupName: string }; Body: { mode?: string; members?: string[]; proxy?: string } }>(
     '/api/routing/:groupName',
     async (request) =>
       routingService.updateRoutingGroup(scheduler, request.params.groupName, request.body ?? {})

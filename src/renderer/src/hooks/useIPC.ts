@@ -283,9 +283,9 @@ function createHttpApi(): FreeLLMApi {
     },
     routing: {
       list: () => http<RoutingGroupView[]>(routeUrl('routing:list')),
-      create: (input: { name: string; mode: string; members: string[] }) =>
+      create: (input: { name: string; mode: string; members: string[]; proxy?: string }) =>
         postJson<RoutingActionResult>(routeUrl('routing:create'), input),
-      update: (name: string, patch: { mode?: string; members?: string[] }) =>
+      update: (name: string, patch: { mode?: string; members?: string[]; proxy?: string }) =>
         http<RoutingActionResult>(routeUrl('routing:update', { groupName: name }), {
           method: 'PUT',
           body: JSON.stringify(patch),

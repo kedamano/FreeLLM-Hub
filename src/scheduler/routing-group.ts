@@ -21,6 +21,7 @@
 
 import type { ProviderId, ProviderModel } from '../shared/types/index.js';
 import { readSetting, writeSetting } from '../core/settings/settings-store.js';
+import { parseProxyUrls } from '../core/providers/openai-compatible/proxy-fetch.js';
 import type { QuotaManager } from './quota-manager.js';
 import type { CircuitBreaker } from './circuit-breaker.js';
 
@@ -33,6 +34,12 @@ export type RoutingGroupMode = (typeof ROUTING_GROUP_MODES)[number];
 export interface RoutingGroup {
   members: string[];
   mode: RoutingGroupMode;
+  /**
+   * Optional outbound proxy (lane exit) applied to every request routed through this
+   * group, overriding each member provider's own proxy. Empty/undefined means the
+   * providers' own settings win.
+   */
+  proxy?: string;
 }
 
 export interface RoutingGroupRecord extends RoutingGroup {
@@ -137,11 +144,46 @@ function normaliseMembers(members: unknown): string[] | null {
 
 function normaliseRecord(name: string, value: unknown): RoutingGroupRecord | null {
   if (!value || typeof value !== 'object') return null;
-  const raw = value as { members?: unknown; mode?: unknown };
+  const raw = value as { members?: unknown; mode?: unknown; proxy?: unknown };
   if (!isRoutingGroupMode(raw.mode)) return null;
   const members = normaliseMembers(raw.members);
   if (!members) return null;
-  return { name, members, mode: raw.mode };
+  return { name, members, mode: raw.mode, proxy: readProxy(raw.proxy) };
+}
+
+/** Lenient form used when re-reading persisted settings: an unusable exit is dropped. */
+function readProxy(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') return undefined;
+  try {
+    return normaliseProxy(value);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Strict form used on write. Proxy values are stored as a comma/space separated http(s) URL
+ * list and validated with the same rules as provider proxies: http(s) only, no credentials.
+ * A malformed value is rejected rather than silently dropped, because a half-applied exit
+ * would misroute the group's traffic.
+ */
+function normaliseProxy(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') {
+    throw new RoutingGroupValidationError('出口代理必须是以逗号或空格分隔的 http(s) 地址');
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  let urls: string[];
+  try {
+    urls = parseProxyUrls(trimmed);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : '无效的代理地址';
+    throw new RoutingGroupValidationError(`出口代理无效：${reason}`);
+  }
+  if (urls.length === 0) return undefined;
+  return urls.join(', ');
 }
 
 export function validateGroupName(name: string): string | null {
@@ -172,7 +214,7 @@ export class RoutingGroupStore {
     const out: GroupMap = {};
     for (const [name, value] of Object.entries(parsed as Record<string, unknown>)) {
       const record = normaliseRecord(name, value);
-      if (record) out[name] = { members: record.members, mode: record.mode };
+      if (record) out[name] = { members: record.members, mode: record.mode, proxy: record.proxy };
     }
     return out;
   }
@@ -192,7 +234,12 @@ export class RoutingGroupStore {
     return group ? { name, ...group } : null;
   }
 
-  create(name: string, mode: RoutingGroupMode, members: string[]): RoutingGroupRecord {
+  create(
+    name: string,
+    mode: RoutingGroupMode,
+    members: string[],
+    proxy?: string
+  ): RoutingGroupRecord {
     const invalidName = validateGroupName(name);
     if (invalidName) throw new RoutingGroupValidationError(invalidName);
     const groups = this.readAll();
@@ -200,14 +247,15 @@ export class RoutingGroupStore {
     const normalised = normaliseMembers(members);
     if (!normalised) throw new RoutingGroupValidationError('Members must be provider/model strings');
     if (normalised.length === 0) throw new RoutingGroupValidationError('A routing group needs at least one member');
-    groups[name] = { mode, members: normalised };
+    const groupProxy = normaliseProxy(proxy);
+    groups[name] = { mode, members: normalised, ...(groupProxy !== undefined ? { proxy: groupProxy } : {}) };
     this.writeAll(groups);
-    return { name, mode, members: normalised };
+    return { name, mode, members: normalised, ...(groupProxy !== undefined ? { proxy: groupProxy } : {}) };
   }
 
   update(
     name: string,
-    patch: Partial<Pick<RoutingGroup, 'mode' | 'members'>>
+    patch: Partial<Pick<RoutingGroup, 'mode' | 'members' | 'proxy'>>
   ): RoutingGroupRecord {
     const groups = this.readAll();
     const existing = groups[name];
@@ -223,9 +271,15 @@ export class RoutingGroupStore {
       }
       members = normalised;
     }
-    groups[name] = { mode, members };
+    // An explicit empty string clears the exit; `undefined` leaves the existing one alone.
+    const proxy = patch.proxy === undefined ? existing.proxy : normaliseProxy(patch.proxy);
+    groups[name] = {
+      mode,
+      members,
+      ...(proxy !== undefined ? { proxy } : {}),
+    };
     this.writeAll(groups);
-    return { name, mode, members };
+    return { name, mode, members, ...(proxy !== undefined ? { proxy } : {}) };
   }
 
   rename(from: string, to: string): RoutingGroupRecord {

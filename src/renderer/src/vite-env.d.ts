@@ -179,10 +179,11 @@ declare global {
           name: string;
           mode: string;
           members: string[];
+          proxy?: string;
         }) => Promise<RoutingActionResult>;
         update: (
           name: string,
-          patch: { mode?: string; members?: string[] }
+          patch: { mode?: string; members?: string[]; proxy?: string }
         ) => Promise<RoutingActionResult>;
         remove: (name: string) => Promise<{ ok: boolean; error?: string }>;
       };

@@ -108,6 +108,12 @@ export interface ChatOptions {
   tools?: unknown[];
   responseFormat?: { type: string };
   signal?: AbortSignal;
+  /**
+   * Optional outbound proxy (lane exit) for this request. When set it overrides the
+   * provider's own proxy settings, letting a routing group route its traffic through a
+   * dedicated exit. Adapters that cannot honour it fall back to their own proxy.
+   */
+  proxyUrls?: string[];
 }
 
 export interface ProviderRegistry {

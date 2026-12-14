@@ -23,6 +23,7 @@ import { isRetriable, getErrorCode } from './fallback.js';
 import { traceEvent, type SchedulerTrace } from './trace.js';
 import { getProviderRegistry } from '../core/providers/registry.js';
 import type { ChatOptions } from '../core/providers/contracts.js';
+import { parseProxyUrls } from '../core/providers/openai-compatible/proxy-fetch.js';
 import { AllProvidersFailedError, QuotaExceededError, RateLimitError, ModelNotFoundError } from '../shared/errors/index.js';
 import { estimateTokens, estimateMessagesTokens } from '../usage/tokenizer.js';
 import { computeModelCost, quoteCallCost } from '../usage/cost-model.js';
@@ -115,6 +116,22 @@ export class Scheduler {
       detail: { group: name, member: resolution.member, pinned: resolution.pinned },
     });
     return resolution.member;
+  }
+
+  /**
+   * Outbound proxy (lane exit) for `group/<name>`, if the group declares one. Returns an
+   * empty array when the group has no exit or the stored value is unusable, in which case
+   * the member providers' own proxy settings apply.
+   */
+  private resolveGroupProxyUrls(model: string | undefined): string[] {
+    if (model === undefined || !isRoutingGroupModel(model)) return [];
+    const group = this.routingResolver.getStore().get(routingGroupName(model));
+    if (!group?.proxy) return [];
+    try {
+      return parseProxyUrls(group.proxy);
+    } catch {
+      return [];
+    }
   }
 
   registerProviderConfig(config: ProviderConfig): void {
@@ -390,6 +407,10 @@ export class Scheduler {
         tools: request.tools,
         responseFormat: request.responseFormat,
       };
+      // Only set a lane exit when the group declares one: an empty list would shadow the
+      // member providers' own proxy settings.
+      const groupProxyUrls = this.resolveGroupProxyUrls(request.model);
+      if (groupProxyUrls.length > 0) chatOptions.proxyUrls = groupProxyUrls;
 
       const trimmedContext = trimMessagesForContext(
         request.messages,

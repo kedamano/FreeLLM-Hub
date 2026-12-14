@@ -237,6 +237,48 @@ describe('RoutingGroupStore', () => {
     expect(store.delete('gone')).toBe(false);
     expect(store.list()).toEqual([]);
   });
+
+  it('stores and round-trips a per-group egress proxy (lane exit)', () => {
+    const store = new RoutingGroupStore();
+
+    store.create('exit', 'smart', ['groq/a'], 'http://127.0.0.1:7890');
+    expect(store.get('exit')?.proxy).toBe('http://127.0.0.1:7890');
+    // A fresh store still reads the persisted row, so the exit survives restarts.
+    expect(new RoutingGroupStore().get('exit')?.proxy).toBe('http://127.0.0.1:7890');
+
+    // Multiple exits are kept as one deduplicated list.
+    store.update('exit', { proxy: 'http://127.0.0.1:7890, http://127.0.0.1:7891' });
+    expect(store.get('exit')?.proxy).toBe('http://127.0.0.1:7890, http://127.0.0.1:7891');
+  });
+
+  it('leaves the exit untouched unless a patch sets it, and clears it with an empty string', () => {
+    const store = new RoutingGroupStore();
+    store.create('exit', 'smart', ['groq/a'], 'http://127.0.0.1:7890');
+
+    expect(store.update('exit', { mode: 'rotate' }).proxy).toBe('http://127.0.0.1:7890');
+    expect(store.update('exit', { members: ['cerebras/b'] }).proxy).toBe('http://127.0.0.1:7890');
+    expect(store.update('exit', { proxy: '' }).proxy).toBeUndefined();
+    expect(store.get('exit')?.proxy).toBeUndefined();
+  });
+
+  it('rejects a proxy that is not an http(s) list, including embedded credentials', () => {
+    const store = new RoutingGroupStore();
+    expect(() => store.create('bad', 'smart', ['groq/a'], 'socks5://127.0.0.1:1080')).toThrow(
+      RoutingGroupValidationError
+    );
+    expect(() =>
+      store.create('bad', 'smart', ['groq/a'], 'http://user:pass@127.0.0.1:7890')
+    ).toThrow(RoutingGroupValidationError);
+    expect(() => store.update('nope', { proxy: 'ftp://127.0.0.1:21' })).toThrow(/not found/);
+    expect(store.get('bad')).toBeNull();
+  });
+
+  it('drops an unusable exit when re-reading persisted data instead of failing the read', () => {
+    const store = new RoutingGroupStore();
+    // writeAll persists verbatim, so this simulates a row whose exit has gone stale.
+    store.writeAll({ leaked: { mode: 'order', members: ['groq/a'], proxy: 'socks5://127.0.0.1:1080' } });
+    expect(store.get('leaked')).toEqual({ name: 'leaked', mode: 'order', members: ['groq/a'] });
+  });
 });
 
 describe('RoutingResolver selection modes', () => {
