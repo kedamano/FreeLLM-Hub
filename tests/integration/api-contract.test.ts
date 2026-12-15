@@ -132,6 +132,12 @@ vi.mock('../../src/main/services/settings-service.js', () => ({
   getAllSettings: benign,
 }));
 
+vi.mock('../../src/main/services/config-transfer-service.js', () => ({
+  exportConfig: benign,
+  importConfig: benign,
+  listConfigSecrets: () => [],
+}));
+
 vi.mock('../../src/main/services/usage-service.js', () => ({
   usageDashboard: benign,
   usageProviderStats: benign,

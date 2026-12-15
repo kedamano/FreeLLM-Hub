@@ -11,6 +11,9 @@ import type {
   CostSummary,
   OAuthCredentialState,
   OAuthFlowState,
+  ConfigExportBundle,
+  ConfigExportResult,
+  ConfigImportResult,
   ProfileActionResult,
   ProfileExportResult,
   ProfileImportResult,
@@ -126,6 +129,14 @@ declare global {
         get: (key: string) => Promise<string | null>;
         set: (key: string, value: string) => Promise<{ success: boolean }>;
         getAll: () => Promise<Record<string, string>>;
+      };
+      config: {
+        export: (includeSecrets?: boolean) => Promise<ConfigExportResult>;
+        import: (input: {
+          bundle?: unknown;
+          includeSecrets?: boolean;
+        }) => Promise<ConfigImportResult>;
+        secrets: () => Promise<Array<{ id: string; masked: string }>>;
       };
       usage: {
         dashboard: (profileId?: string) => Promise<unknown>;

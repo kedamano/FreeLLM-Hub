@@ -75,6 +75,13 @@ const api = {
     getAll: () => invoke('settings:get-all'),
   },
 
+  config: {
+    export: (includeSecrets?: boolean) => invoke('config:export', { includeSecrets }),
+    import: (input: { bundle?: unknown; includeSecrets?: boolean }) =>
+      invoke('config:import', input),
+    secrets: () => invoke('config:secrets'),
+  },
+
   usage: {
     dashboard: (profileId?: string) => invoke('usage:dashboard', profileId),
     cacheStats: () => invoke('usage:cache-stats'),

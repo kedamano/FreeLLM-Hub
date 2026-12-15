@@ -37,6 +37,13 @@ export default function SettingsPage() {
   const [toolCompression, setToolCompression] = useState(true);
   const [localResponses, setLocalResponses] = useState(true);
   const [shapingError, setShapingError] = useState<string | null>(null);
+  const [configExport, setConfigExport] = useState<{ content: string; includeSecrets: boolean } | null>(null);
+  const [configSecrets, setConfigSecrets] = useState<Array<{ id: string; masked: string }>>([]);
+  const [configImportText, setConfigImportText] = useState('');
+  const [configIncludeSecrets, setConfigIncludeSecrets] = useState(false);
+  const [configMessage, setConfigMessage] = useState<string | null>(null);
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [configBusy, setConfigBusy] = useState(false);
 
   const savedTimer = useRef<number | null>(null);
   const copiedTimer = useRef<number | null>(null);
@@ -192,6 +199,83 @@ export default function SettingsPage() {
     window.setTimeout(() => setAdminTokenSaved(false), 2000);
   }
 
+  const loadConfigSecrets = useCallback(async () => {
+    const api = getFreellmApi();
+    if (!api) return;
+    try {
+      const list = await api.config.secrets();
+      setConfigSecrets(Array.isArray(list) ? list : []);
+    } catch (err) {
+      setConfigError(err instanceof Error ? err.message : '读取密钥清单失败');
+    }
+  }, []);
+
+  const doExport = async (includeSecrets: boolean) => {
+    const api = getFreellmApi();
+    if (!api) return;
+    setConfigBusy(true);
+    setConfigError(null);
+    setConfigMessage(null);
+    try {
+      const result = await api.config.export(includeSecrets);
+      if (!result.ok || !result.bundle) {
+        setConfigError(result.error || '导出失败');
+        return;
+      }
+      const content = JSON.stringify(result.bundle, null, 2);
+      setConfigExport({ content, includeSecrets });
+      setConfigMessage(
+        `已生成${includeSecrets ? '本机备份' : '分享包'}（${Object.keys(result.bundle.settings).length} 项配置` +
+          `${result.bundle.omittedKeys.length ? `，跳过 ${result.bundle.omittedKeys.length} 项` : ''}）。` +
+          (includeSecrets ? ` 含 ${result.bundle.secrets.length} 个密钥，请妥善保管。` : ` 未包含密钥。`)
+      );
+      loadConfigSecrets();
+    } catch (err) {
+      setConfigError(err instanceof Error ? err.message : '导出失败');
+    } finally {
+      setConfigBusy(false);
+    }
+  };
+
+  const doImport = async () => {
+    const api = getFreellmApi();
+    if (!api) return;
+    const text = configImportText.trim();
+    if (!text) {
+      setConfigError('请先粘贴配置 JSON');
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      setConfigError('JSON 格式不正确');
+      return;
+    }
+    setConfigBusy(true);
+    setConfigError(null);
+    setConfigMessage(null);
+    try {
+      const result = await api.config.import({ bundle: parsed, includeSecrets: configIncludeSecrets });
+      if (!result.ok) {
+        setConfigError(result.error || '导入失败');
+        return;
+      }
+      setConfigMessage(
+        `导入完成：恢复 ${result.importedKeys ?? 0} 项配置` +
+          (result.restoredSecrets ? `，${result.restoredSecrets} 个密钥` : '') +
+          (result.skippedKeys && result.skippedKeys.length ? `，跳过 ${result.skippedKeys.length} 项` : '') +
+          '。'
+      );
+      setConfigImportText('');
+      loadConfigSecrets();
+    } catch (err) {
+      setConfigError(err instanceof Error ? err.message : '导入失败');
+    } finally {
+      setConfigBusy(false);
+    }
+  };
+
   if (loading) {
     return <LoadingState />;
   }
@@ -213,6 +297,107 @@ export default function SettingsPage() {
       )}
 
       <UpdateCard />
+
+      {/* Configuration Transfer (share / backup) */}
+      <div className="card card-hover mb-4">
+        <div className="flex items-center gap-2 mb-4">
+          <ZapIcon size={16} className="text-primary-500" />
+          <h3 className="text-sm font-semibold text-surface-800">配置导入导出</h3>
+        </div>
+
+        <div className="space-y-3">
+          <p className="text-[11px] text-surface-500">
+            导出整份配置用于迁移或分享。分享包不含任何密钥；本机备份会包含加密存储中的密钥，请妥善保管。
+          </p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="btn-secondary text-xs" onClick={() => doExport(false)} disabled={configBusy}>
+              导出分享包（不含密钥）
+            </button>
+            <button type="button" className="btn-secondary text-xs" onClick={() => doExport(true)} disabled={configBusy}>
+              导出本机备份（含密钥）
+            </button>
+            <button type="button" className="btn-ghost text-xs" onClick={loadConfigSecrets} disabled={configBusy}>
+              刷新密钥清单
+            </button>
+          </div>
+
+          {configExport && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] text-surface-500">
+                  {configExport.includeSecrets ? '本机备份（含密钥）' : '分享包（不含密钥）'} · 已生成
+                </span>
+                <button
+                  type="button"
+                  className="btn-ghost text-xs"
+                  onClick={() => copyToClipboard(configExport.content)}
+                >
+                  {copied ? '已复制' : '复制到剪贴板'}
+                </button>
+              </div>
+              <textarea
+                readOnly
+                className="input font-mono text-[11px] h-40 w-full resize-y"
+                value={configExport.content}
+              />
+            </div>
+          )}
+
+          {configSecrets.length > 0 && (
+            <div className="rounded-md border border-surface-100 bg-surface-50 p-2">
+              <p className="text-[11px] text-surface-500 mb-1">当前加密存储中的密钥（脱敏）：</p>
+              <div className="flex flex-wrap gap-1.5">
+                {configSecrets.map((item) => (
+                  <span
+                    key={item.id}
+                    className="rounded-full border border-surface-100 bg-white px-2 py-0.5 font-mono text-[10px] text-surface-600"
+                  >
+                    {item.id} · {item.masked}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="border-t border-surface-100 pt-3">
+            <label className="text-[11px] text-surface-600">
+              导入配置（粘贴 JSON 分享包或备份）
+              <textarea
+                className="input font-mono text-[11px] mt-1 h-32 w-full resize-y"
+                placeholder='{"format":"freellm-config", ...}'
+                value={configImportText}
+                onChange={(e) => setConfigImportText(e.target.value)}
+              />
+            </label>
+            <label className="mt-2 flex items-center gap-2 text-[11px] text-surface-600">
+              <input
+                type="checkbox"
+                checked={configIncludeSecrets}
+                onChange={(e) => setConfigIncludeSecrets(e.target.checked)}
+              />
+              包含密钥（仅当备份携带密钥且你明确同意时恢复）
+            </label>
+            <div className="mt-2 flex items-center gap-2">
+              <button type="button" className="btn-primary text-xs" onClick={doImport} disabled={configBusy || !configImportText.trim()}>
+                导入配置
+              </button>
+              <span className="text-[10px] text-surface-400">导入会覆盖同名配置项，无法撤销。</span>
+            </div>
+          </div>
+
+          {configMessage && (
+            <div className="rounded-md bg-emerald-50 p-2 text-[11px] text-emerald-700">
+              {configMessage}
+            </div>
+          )}
+          {configError && (
+            <div className="rounded-md bg-red-50 p-2 text-[11px] text-red-600">
+              {configError}
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* Gateway Configuration */}
       <div className="card card-hover mb-4">

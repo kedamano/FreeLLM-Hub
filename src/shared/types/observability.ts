@@ -349,6 +349,43 @@ export interface ProfileImportResult {
 }
 
 /**
+ * Whole-configuration bundle for backup and sharing.
+ *
+ * Two flavours of entry live side by side: `settings` are plain (non-secret)
+ * configuration rows, while `secrets` are entries whose values were pulled from the
+ * encrypted credential store. Secrets are never included in a shareable export — only
+ * in a local backup where `includeSecrets` was explicitly requested.
+ */
+export interface ConfigExportBundle {
+  format: 'freellm-config';
+  version: 1;
+  exportedAt: string;
+  settings: Record<string, string>;
+  secrets: Array<{ id: string; value: string }>;
+  omittedKeys: string[];
+}
+
+export interface ConfigExportResult {
+  ok: boolean;
+  error?: string;
+  bundle?: ConfigExportBundle;
+}
+
+export interface ConfigImportInput {
+  bundle?: unknown;
+  /** When true (and the bundle carries secrets), restore them into the encrypted store. */
+  includeSecrets?: boolean;
+}
+
+export interface ConfigImportResult {
+  ok: boolean;
+  error?: string;
+  importedKeys?: number;
+  restoredSecrets?: number;
+  skippedKeys?: string[];
+}
+
+/**
  * A Magpie-style routing group as shown in the console: name, selection mode and members.
  * `proxy` is the group's optional outbound proxy (lane exit); it is stored on-machine only.
  */

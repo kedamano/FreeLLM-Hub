@@ -1,4 +1,4 @@
-import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Scheduler } from '../scheduler/scheduler.js';
 import type { GatewayManager } from '../main/gateway/gateway-manager.js';
 import { redactSecrets } from '../main/security/secret-redaction.js';
@@ -7,6 +7,7 @@ import * as modelService from '../main/services/model-service.js';
 import * as modelVisibilityService from '../main/services/model-visibility-service.js';
 import * as schedulerService from '../main/services/scheduler-service.js';
 import * as settingsService from '../main/services/settings-service.js';
+import * as configTransferService from '../main/services/config-transfer-service.js';
 import * as usageService from '../main/services/usage-service.js';
 import { replayRequest } from '../main/services/audit-replay.js';
 import { runPlaygroundChat } from '../main/ipc/playground.ipc.js';
@@ -408,6 +409,23 @@ export async function registerAdminApi(app: FastifyInstance, opts: AdminApiOptio
   app.put<{ Params: { key: string }; Body: { value?: string } }>(
     '/api/settings/:key',
     async (request) => settingsService.setSetting(request.params.key, request.body?.value)
+  );
+
+  // ─── Configuration transfer (share / backup) ───────────────────────
+  app.get('/api/config/export', async (request: FastifyRequest) =>
+    configTransferService.exportConfig({
+      includeSecrets:
+        (request.query as { includeSecrets?: string } | undefined)?.includeSecrets === 'true',
+    })
+  );
+
+  app.get('/api/config/secrets', async () => configTransferService.listConfigSecrets());
+
+  app.post('/api/config/import', async (request: FastifyRequest) =>
+    configTransferService.importConfig({
+      bundle: (request.body as { bundle?: unknown } | undefined)?.bundle,
+      includeSecrets: (request.body as { includeSecrets?: boolean } | undefined)?.includeSecrets === true,
+    })
   );
 
   // ─── Scheduler ─────────────────────────────────────────────────────

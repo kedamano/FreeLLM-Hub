@@ -8,6 +8,8 @@ import type {
   AuditListResult,
   AuditQuery,
   AuditSummary,
+  ConfigExportResult,
+  ConfigImportResult,
   CostSummary,
   OAuthCredentialState,
   OAuthFlowState,
@@ -216,6 +218,15 @@ function createHttpApi(): FreeLLMApi {
           body: JSON.stringify({ value }),
         }),
       getAll: () => http<Record<string, string>>(routeUrl('settings:get-all')),
+    },
+    config: {
+      export: (includeSecrets?: boolean) =>
+        http<ConfigExportResult>(
+          withQuery(routeUrl('config:export'), { includeSecrets: includeSecrets ? 'true' : '' })
+        ),
+      import: (input: { bundle?: unknown; includeSecrets?: boolean }) =>
+        postJson<ConfigImportResult>(routeUrl('config:import'), input),
+      secrets: () => http<Array<{ id: string; masked: string }>>(routeUrl('config:secrets')),
     },
     usage: {
       dashboard: (profileId?: string) =>

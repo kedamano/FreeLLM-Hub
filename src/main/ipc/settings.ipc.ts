@@ -1,4 +1,5 @@
 import { registerIpcHandler } from './handle.js';
+import * as configTransferService from '../services/config-transfer-service.js';
 import {
   EDITABLE_SETTINGS_KEYS,
   isEditableKey,
@@ -28,6 +29,16 @@ export function registerSettingsIpc(): void {
   });
 
   registerIpcHandler('settings:get-all', async () => readAllSettings());
+
+  registerIpcHandler('config:export', async (_e, input?: unknown) =>
+    configTransferService.exportConfig((input ?? {}) as { includeSecrets?: boolean })
+  );
+
+  registerIpcHandler('config:import', async (_e, input?: unknown) =>
+    configTransferService.importConfig((input ?? {}) as { bundle?: unknown; includeSecrets?: boolean })
+  );
+
+  registerIpcHandler('config:secrets', async () => configTransferService.listConfigSecrets());
 }
 
 export function isAllowedSettingKey(key: unknown): key is string {

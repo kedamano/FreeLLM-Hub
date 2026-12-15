@@ -58,6 +58,9 @@ export const ADMIN_ROUTE_BINDINGS: Record<IpcChannel, AdminRouteBinding> = {
   'settings:get': { method: 'GET', path: '/settings/:key' },
   'settings:set': { method: 'PUT', path: '/settings/:key' },
   'settings:get-all': { method: 'GET', path: '/settings' },
+  'config:export': { method: 'GET', path: '/config/export' },
+  'config:import': { method: 'POST', path: '/config/import' },
+  'config:secrets': { method: 'GET', path: '/config/secrets' },
 
   'usage:dashboard': { method: 'GET', path: '/usage/summary' },
   'usage:cache-stats': { method: 'GET', path: '/usage/cache-stats' },

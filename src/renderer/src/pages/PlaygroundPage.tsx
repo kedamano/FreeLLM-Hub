@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getFreellmApi } from '../hooks/useIPC';
 import PageHeader from '../components/PageHeader';
 import { formatDuration, formatTokens } from '../lib/format';
@@ -19,6 +19,59 @@ interface Turn {
   result: PlaygroundChatResult;
 }
 
+interface PlaygroundSession {
+  id: string;
+  name: string;
+  dialect: ChatDialect;
+  model: string;
+  temperature: string;
+  maxTokens: string;
+  stream: boolean;
+  turns: Turn[];
+  savedAt: number;
+}
+
+const CURRENT_SESSION_KEY = 'freellm.playground.current';
+const NAMED_SESSIONS_KEY = 'freellm.playground.sessions';
+
+function makeSessionId(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return crypto.randomUUID();
+    }
+  } catch {
+    // fall through to manual id
+  }
+  return `pg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function safeRead<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function safeWrite(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // storage disabled or quota exceeded: keep working in memory only
+  }
+}
+
+function loadNamedSessions(): PlaygroundSession[] {
+  const list = safeRead<unknown[]>(NAMED_SESSIONS_KEY, []);
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (item): item is PlaygroundSession =>
+      !!item && typeof item === 'object' && typeof (item as PlaygroundSession).id === 'string'
+  );
+}
+
 export default function PlaygroundPage() {
   const api = getFreellmApi();
   const [dialect, setDialect] = useState<ChatDialect>('chat');
@@ -30,7 +83,74 @@ export default function PlaygroundPage() {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sessions, setSessions] = useState<PlaygroundSession[]>([]);
+  const [currentSessionName, setCurrentSessionName] = useState('');
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  // Restore the current session (config + turns) on first mount.
+  useEffect(() => {
+    const current = safeRead<PlaygroundSession | null>(CURRENT_SESSION_KEY, null);
+    if (current && Array.isArray(current.turns)) {
+      setDialect(current.dialect);
+      setModel(current.model);
+      setTemperature(current.temperature);
+      setMaxTokens(current.maxTokens);
+      setStream(current.stream);
+      setTurns(current.turns);
+      setCurrentSessionName(current.name);
+    }
+    setSessions(loadNamedSessions());
+  }, []);
+
+  // Autosave the current session whenever the conversation or config changes.
+  const current = {
+    dialect,
+    model,
+    temperature,
+    maxTokens,
+    stream,
+    turns,
+  };
+  useEffect(() => {
+    safeWrite(CURRENT_SESSION_KEY, {
+      id: safeRead<PlaygroundSession | null>(CURRENT_SESSION_KEY, null)?.id ?? makeSessionId(),
+      name: currentSessionName,
+      ...current,
+      savedAt: Date.now(),
+    });
+  }, [currentSessionName, current]);
+
+  const persistNamedSessions = (next: PlaygroundSession[]) => {
+    setSessions(next);
+    safeWrite(NAMED_SESSIONS_KEY, next);
+  };
+
+  const saveCurrentAs = () => {
+    if (turns.length === 0 && !currentSessionName.trim()) return;
+    const session: PlaygroundSession = {
+      id: makeSessionId(),
+      name: currentSessionName.trim() || `会话 ${new Date().toLocaleString()}`,
+      ...current,
+      savedAt: Date.now(),
+    };
+    persistNamedSessions([session, ...loadNamedSessions().filter((s) => s.id !== session.id)]);
+  };
+
+  const loadSession = (session: PlaygroundSession) => {
+    setDialect(session.dialect);
+    setModel(session.model);
+    setTemperature(session.temperature);
+    setMaxTokens(session.maxTokens);
+    setStream(session.stream);
+    setTurns(session.turns);
+    setCurrentSessionName(session.name);
+    setError(null);
+    scrollToBottom();
+  };
+
+  const deleteSession = (id: string) => {
+    persistNamedSessions(loadNamedSessions().filter((s) => s.id !== id));
+  };
 
   const history: PlaygroundChatMessage[] = turns.flatMap((turn) =>
     turn.result.ok ? [{ role: 'assistant' as const, content: turn.result.content }] : []
@@ -83,6 +203,7 @@ export default function PlaygroundPage() {
     setTurns([]);
     setError(null);
     setInput('');
+    setCurrentSessionName('');
   };
 
   return (
@@ -91,11 +212,71 @@ export default function PlaygroundPage() {
         title="Playground"
         description="直接向本地网关发送多轮对话，实时验证路由、模型与协议翻译表现。"
         actions={
-          <button type="button" className="btn-ghost" onClick={reset} disabled={running}>
-            清空对话
-          </button>
+          <div className="flex items-center gap-1.5">
+            <input
+              className="input-field w-36 py-1 text-[11px]"
+              placeholder="会话名称"
+              value={currentSessionName}
+              onChange={(event) => setCurrentSessionName(event.target.value)}
+              disabled={running}
+            />
+            <button type="button" className="btn-ghost" onClick={saveCurrentAs} disabled={running}>
+              保存会话
+            </button>
+            <select
+              className="input-field w-40 py-1 text-[11px]"
+              defaultValue=""
+              disabled={sessions.length === 0}
+              onChange={(event) => {
+                const id = event.target.value;
+                const session = sessions.find((s) => s.id === id);
+                if (session) loadSession(session);
+                event.target.value = '';
+              }}
+            >
+              <option value="" disabled>
+                载入会话
+              </option>
+              {sessions.map((session) => (
+                <option key={session.id} value={session.id}>
+                  {session.name}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="btn-ghost" onClick={reset} disabled={running}>
+              清空对话
+            </button>
+          </div>
         }
       />
+
+      {sessions.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-surface-100 bg-white p-3">
+          <span className="text-[11px] text-surface-500">已保存会话：</span>
+          {sessions.map((session) => (
+            <span
+              key={session.id}
+              className="inline-flex items-center gap-1.5 rounded-full border border-surface-100 bg-surface-50 py-1 pl-2 pr-1 text-[11px] text-surface-600"
+            >
+              {session.name}
+              <button
+                type="button"
+                className="rounded-full px-1.5 text-[10px] text-surface-400 hover:bg-surface-100 hover:text-surface-700"
+                onClick={() => loadSession(session)}
+              >
+                载入
+              </button>
+              <button
+                type="button"
+                className="rounded-full px-1.5 text-[10px] text-red-400 hover:bg-red-50 hover:text-red-600"
+                onClick={() => deleteSession(session.id)}
+              >
+                删除
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
 
       <div className="mb-4 rounded-lg border border-surface-100 bg-white p-3">
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
