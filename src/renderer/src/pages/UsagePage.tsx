@@ -10,6 +10,7 @@ import {
   ProviderStackChart,
   QuotaCeilingList,
   TokenCostTrendChart,
+  TokenBreakdownChart,
 } from '../components/charts';
 import { formatNumber, formatPercent, formatTokens, formatUsd } from '../lib/format';
 import type {
@@ -185,6 +186,30 @@ export default function UsagePage() {
             hint={`对比付费基准 ${formatUsd(cost.referenceCostUsd)}（${formatPercent(cost.savedRate, 0)}）`}
             tone="teal"
           />
+        </div>
+      )}
+
+      {cost && (
+        <div className="card mb-6">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-semibold text-surface-800">Token 细分统计</h3>
+            <span className="text-[11px] text-surface-400">
+              窗口 {cost.windowDays} 天 · 免费池消耗透视
+            </span>
+          </div>
+          <TokenBreakdownChart
+            data={[
+              {
+                promptTokens: cost.promptTokens,
+                cachedPromptTokens: cost.cachedPromptTokens,
+                reasoningTokens: cost.reasoningTokens,
+                completionTokens: cost.completionTokens,
+              },
+            ]}
+          />
+          <div className="mt-3 text-[11px] text-surface-400">
+            缓存命中计入输入子集，推理/思考计入输出子集；图表按非重叠分项拆分，合计等于窗口内计费 token。
+          </div>
         </div>
       )}
 

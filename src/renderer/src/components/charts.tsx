@@ -1,6 +1,7 @@
 import {
   Area,
   AreaChart,
+  Cell,
   Bar,
   ComposedChart,
   Legend,
@@ -206,6 +207,113 @@ export function ProviderStackChart({
           ))}
         </AreaChart>
       </ResponsiveContainer>
+    </div>
+  );
+}
+
+/**
+ * Token 细分构成图：缓存命中、推理（思考）、纯输入与输出在窗口内的占比。
+ *
+ * 免费模型（DeepSeek、GPT-o 系）常把思考 token 单独计费，只看总量会掩盖真实消耗，
+ * 所以这里用堆叠面积把各分项摊开。
+ */
+export interface TokenBreakdownPoint {
+  promptTokens: number;
+  cachedPromptTokens: number;
+  reasoningTokens: number;
+  completionTokens: number;
+}
+
+export function TokenBreakdownChart({ data }: { data: TokenBreakdownPoint[] }) {
+  const totals: TokenBreakdownPoint = {
+    promptTokens: 0,
+    cachedPromptTokens: 0,
+    reasoningTokens: 0,
+    completionTokens: 0,
+  };
+  for (const point of data) {
+    totals.promptTokens += point.promptTokens;
+    totals.cachedPromptTokens += point.cachedPromptTokens;
+    totals.reasoningTokens += point.reasoningTokens;
+    totals.completionTokens += point.completionTokens;
+  }
+
+  // 缓存命中是输入的子集、推理是输出的子集，直接并列会重复计数；
+  // 拆成互不重叠的四段，总和即窗口内实际计费 token。
+  const uncachedPrompt = Math.max(0, totals.promptTokens - totals.cachedPromptTokens);
+  const uncachedCompletion = Math.max(0, totals.completionTokens - totals.reasoningTokens);
+  const total =
+    uncachedPrompt + totals.cachedPromptTokens + totals.reasoningTokens + uncachedCompletion;
+
+  if (total <= 0) return <ChartEmpty text="窗口内还没有 token 消耗" />;
+
+  const rows = [
+    { key: 'uncachedPrompt', label: '纯输入', color: CHART_COLORS[0], value: uncachedPrompt },
+    {
+      key: 'cachedPromptTokens',
+      label: '缓存命中输入',
+      color: CHART_COLORS[1],
+      value: totals.cachedPromptTokens,
+    },
+    { key: 'reasoningTokens', label: '推理 / 思考', color: CHART_COLORS[3], value: totals.reasoningTokens },
+    {
+      key: 'completionTokens',
+      label: '输出',
+      color: CHART_COLORS[2],
+      value: uncachedCompletion,
+    },
+  ];
+
+  return (
+    <div className="space-y-3">
+      <div className="h-52 w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart
+            layout="vertical"
+            data={rows}
+            margin={{ top: 4, right: 16, bottom: 4, left: 8 }}
+          >
+            <XAxis
+              type="number"
+              tick={AXIS_STYLE}
+              tickLine={false}
+              axisLine={false}
+              tickFormatter={(value: number) => formatTokens(value)}
+            />
+            <YAxis
+              type="category"
+              dataKey="label"
+              tick={AXIS_STYLE}
+              tickLine={false}
+              axisLine={false}
+              width={96}
+            />
+            <Tooltip
+              content={
+                <ChartTooltip
+                  formatters={{ promptTokens: (value) => formatTokens(value) }}
+                />
+              }
+            />
+            <Bar dataKey="value" radius={[0, 3, 3, 0]} maxBarSize={22}>
+              {rows.map((row) => (
+                <Cell key={row.key} fill={row.color} />
+              ))}
+            </Bar>
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-center">
+        {rows.map((row) => (
+          <div key={row.key} className="rounded-md bg-surface-50 px-2 py-1.5">
+            <div className="text-[11px] text-surface-500">{row.label}</div>
+            <div className="text-sm font-semibold text-surface-800 tabular-nums">
+              {formatTokens(row.value)}
+            </div>
+            <div className="text-[10px] text-surface-400">{formatPercent(row.value / total, 1)}</div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
