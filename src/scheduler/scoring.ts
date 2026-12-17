@@ -7,6 +7,7 @@ export interface ScoringWeights {
   contextWindow: number;
   successRate: number;
   costPenalty: number;
+  quotaPressure: number;
 }
 
 const DEFAULT_WEIGHTS: ScoringWeights = {
@@ -16,6 +17,7 @@ const DEFAULT_WEIGHTS: ScoringWeights = {
   contextWindow: 10,
   successRate: 15,
   costPenalty: 5,
+  quotaPressure: 8,
 };
 
 export interface ModelScoreContext {
@@ -24,6 +26,12 @@ export interface ModelScoreContext {
   providerSuccessRates: Map<string, number>;
   providerLatencies: Map<string, number>;
   providerProbeHealth?: Map<string, { ok: boolean; latencyMs: number; consecutiveFailures: number }>;
+  /**
+   * Provider-scoped quota pressure in [0, 1]. A value near 1 means the provider is
+   * close to its daily ceiling, so the scheduler deprioritises it before it is
+   * hard-rejected by `quotaManager.canProceed`. Missing entry = no pressure.
+   */
+  quotaPressure?: Map<string, number>;
 }
 
 export function scoreModel(
@@ -61,6 +69,15 @@ export function scoreModel(
 
   if (probeHealth && !probeHealth.ok) {
     score -= weights.successRate * (2 + Math.min(3, probeHealth.consecutiveFailures));
+  }
+
+  // Soft penalty for a provider near its daily ceiling. The hard gate in
+  // quotaManager.canProceed only fires when the next request would exceed the
+  // limit; this term lets the scheduler prefer a healthier provider *before*
+  // exhausting the ceiling, smoothing free-pool usage across the day.
+  const pressure = context.quotaPressure?.get(model.providerId);
+  if (pressure !== undefined && pressure > 0) {
+    score -= weights.quotaPressure * pressure;
   }
 
   if (model.pricing.type === 'paid') {

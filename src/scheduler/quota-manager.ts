@@ -195,6 +195,27 @@ export class QuotaManager {
     };
   }
 
+  /**
+   * Quota pressure in [0, 1] for a provider: the larger of its request and token
+   * usage ratios against the configured ceilings. Unlimited or unconfigured
+   * providers report 0, so the scheduler's soft penalty only ever fires for
+   * providers that actually have a daily limit in play.
+   */
+  getQuotaPressure(providerId: ProviderId, modelId?: string): number {
+    const config = this.findConfig(providerId, modelId);
+    if (!config) return 0;
+
+    const state = this.getOrCreateState(config.providerId, config.modelId);
+    let pressure = 0;
+    if (config.maxRequestsPerDay) {
+      pressure = Math.max(pressure, state.requestCount / config.maxRequestsPerDay);
+    }
+    if (config.maxTokensPerDay) {
+      pressure = Math.max(pressure, state.tokenCount / config.maxTokensPerDay);
+    }
+    return Math.min(1, pressure);
+  }
+
   resetPeriod(providerId: ProviderId, modelId?: string): void {
     const state = this.createState(providerId, modelId);
     this.quotas.set(this.getKey(providerId, modelId), state);

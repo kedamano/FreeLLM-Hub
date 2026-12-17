@@ -215,12 +215,14 @@ export class Scheduler {
 
     await this.refreshProviderHealth();
 
+    const quotaPressure = this.buildQuotaPressureMap();
     const scoreContext: ModelScoreContext = {
       taskType,
       requiredCapabilities: route.minCapabilities,
       providerSuccessRates: this.providerSuccessRates,
       providerLatencies: this.providerLatencies,
       providerProbeHealth: getHealthStore().snapshot(),
+      quotaPressure,
     };
 
     const ranked = rankModels(candidates, scoreContext);
@@ -757,6 +759,23 @@ export class Scheduler {
 
   resetCircuit(providerId: string): void {
     this.circuitBreaker.reset(providerId);
+  }
+
+  /**
+   * Build a provider-id → quota-pressure map for the scheduler's scoring
+   * pass. Only providers with a configured daily ceiling contribute a
+   * non-zero entry, so models from unrestricted providers are never
+   * penalised by the quota-pressure soft term.
+   */
+  private buildQuotaPressureMap(): Map<string, number> {
+    const pressureMap = new Map<string, number>();
+    for (const providerId of this.quotaManager.getConfiguredProviderIds()) {
+      const pressure = this.quotaManager.getQuotaPressure(providerId);
+      if (pressure > 0) {
+        pressureMap.set(providerId, pressure);
+      }
+    }
+    return pressureMap;
   }
 
   private async collectModels(registry: {
