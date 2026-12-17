@@ -173,6 +173,44 @@ export interface AuditSummary {
   volumeSeries: Array<{ date: string; requests: number; failures: number; tokens: number }>;
 }
 
+/**
+ * Routing decision funnel over a time window: how many candidates were
+ * considered, which were skipped (and why), which were selected, and how
+ * the requests ultimately resolved. Lets the console show where routing
+ * pressure builds up without replaying every audit record.
+ */
+export interface RoutingFunnelSummary {
+  windowDays: number;
+  profileId: string;
+  /** Total requests received in the window. */
+  requests: number;
+  /** Requests that completed successfully. */
+  completed: number;
+  /** Requests that failed (any non-success settled status). */
+  failed: number;
+  /** Candidates that were skipped during routing, grouped by reason. */
+  skippedByReason: Array<{ reason: string; count: number }>;
+  /** Ordered funnel stages with their counts, largest stage first. */
+  funnel: Array<{ stage: string; count: number }>;
+}
+
+/**
+ * Latency and success-rate trends bucketed by day or hour. Lets the console
+ * show whether routing quality or speed is drifting over the selected window.
+ */
+export interface LatencyTrendSummary {
+  windowDays: number;
+  granularity: 'day' | 'hour';
+  points: Array<{
+    bucket: string;
+    requests: number;
+    successRate: number;
+    p50Ms: number;
+    p95Ms: number;
+    avgTTFTMs: number | null;
+  }>;
+}
+
 export interface CostSeriesPoint {
   date: string;
   requests: number;

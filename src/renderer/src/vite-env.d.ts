@@ -9,6 +9,7 @@ import type {
   AuditQuery,
   AuditSummary,
   CostSummary,
+  LatencyTrendSummary,
   OAuthCredentialState,
   OAuthFlowState,
   ConfigExportBundle,
@@ -19,6 +20,7 @@ import type {
   ProfileImportResult,
   ProfileView,
   RoutingActionResult,
+  RoutingFunnelSummary,
   RoutingGroupView,
   ProviderDailyPoint,
   ProviderQuotaUsage,
@@ -151,6 +153,8 @@ declare global {
         auditDetail: (requestId: string) => Promise<AuditDetailResult | null>;
         auditReplay: (input: AuditReplayInput) => Promise<AuditReplayResult>;
         auditSummary: (days?: number, profileId?: string) => Promise<AuditSummary>;
+        routingFunnel: (days?: number, profileId?: string) => Promise<RoutingFunnelSummary>;
+        latencyTrends: (days?: number, granularity?: 'day' | 'hour') => Promise<LatencyTrendSummary>;
         exportLogs: (input?: {
           format?: 'csv' | 'jsonl';
           profileId?: string;

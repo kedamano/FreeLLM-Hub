@@ -7,8 +7,10 @@ import { LoadingState, ErrorState, EmptyState } from '../components/ErrorBoundar
 import PageHeader from '../components/PageHeader';
 import PaginationBar from '../components/PaginationBar';
 import {
+  LatencyTrendChart,
   ProviderStackChart,
   QuotaCeilingList,
+  RoutingFunnelChart,
   TokenCostTrendChart,
   TokenBreakdownChart,
 } from '../components/charts';
@@ -16,8 +18,10 @@ import { formatNumber, formatPercent, formatTokens, formatUsd } from '../lib/for
 import type {
   CallLogEntry,
   CostSummary,
+  LatencyTrendSummary,
   ProviderQuotaUsage,
   ResponseCacheStats,
+  RoutingFunnelSummary,
 } from '../../../shared/types/observability.js';
 
 interface DashboardStats {
@@ -97,6 +101,18 @@ export default function UsagePage() {
     const api = getFreellmApi();
     if (!api) return [];
     return api.usage.dailyByProvider(days);
+  }, [days, reloadKey]);
+
+  const { data: routingFunnel } = useIPC<RoutingFunnelSummary | null>(async () => {
+    const api = getFreellmApi();
+    if (!api) return null;
+    return api.usage.routingFunnel(days);
+  }, [days, reloadKey]);
+
+  const { data: latencyTrends } = useIPC<LatencyTrendSummary | null>(async () => {
+    const api = getFreellmApi();
+    if (!api) return null;
+    return api.usage.latencyTrends(days);
   }, [days, reloadKey]);
 
   const {
@@ -270,6 +286,36 @@ export default function UsagePage() {
           </div>
         </div>
       </div>
+
+      {routingFunnel && (
+        <div className="card mb-6">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-semibold text-surface-800">路由决策漏斗</h3>
+            <span className="text-[11px] text-surface-400">
+              窗口 {routingFunnel.windowDays} 天 · 请求 {formatNumber(routingFunnel.requests)} 次
+            </span>
+          </div>
+          <RoutingFunnelChart
+            funnel={routingFunnel.funnel}
+            skippedByReason={routingFunnel.skippedByReason}
+          />
+          <div className="mt-3 text-[11px] text-surface-400">
+            漏斗展示从收到请求到落定各阶段的请求数，下方按原因汇总被跳过的候选模型，用于排查路由质量。
+          </div>
+        </div>
+      )}
+
+      {latencyTrends && (
+        <div className="card mb-6">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-semibold text-surface-800">延迟与成功率趋势</h3>
+            <span className="text-[11px] text-surface-400">
+              窗口 {latencyTrends.windowDays} 天 · 粒度 {latencyTrends.granularity === 'hour' ? '小时' : '天'}
+            </span>
+          </div>
+          <LatencyTrendChart points={latencyTrends.points} />
+        </div>
+      )}
 
       {cost && cost.byModel.length > 0 && (
         <div className="card mb-6">

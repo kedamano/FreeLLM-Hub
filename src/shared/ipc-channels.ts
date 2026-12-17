@@ -52,6 +52,8 @@ export const IPC_CHANNELS = [
   'usage:audit-detail',
   'usage:audit-replay',
   'usage:audit-summary',
+  'usage:routing-funnel',
+  'usage:latency-trends',
   'usage:export-logs',
   'usage:wipe-data',
   'profiles:list',

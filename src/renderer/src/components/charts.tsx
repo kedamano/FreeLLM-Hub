@@ -11,8 +11,14 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import type { CostSeriesPoint, ProviderDailyPoint, ProviderQuotaUsage } from '../../../shared/types/observability.js';
-import { formatNumber, formatPercent, formatTokens, formatUsd } from '../lib/format';
+import type {
+  CostSeriesPoint,
+  LatencyTrendSummary,
+  ProviderDailyPoint,
+  ProviderQuotaUsage,
+  RoutingFunnelSummary,
+} from '../../../shared/types/observability.js';
+import { formatDuration, formatNumber, formatPercent, formatTokens, formatUsd } from '../lib/format';
 
 /**
  * Chart primitives for the cost / quota panel.
@@ -40,6 +46,15 @@ function shortDay(date: string): string {
   // `2026-10-16` -> `10/16`, keeping the axis readable at 30 days.
   const parts = date.split('-');
   return parts.length === 3 ? `${parts[1]}/${parts[2]}` : date;
+}
+
+function shortBucket(bucket: string): string {
+  // `2026-10-16 14` -> `10/16 14`, `2026-10-16` -> `10/16`.
+  if (bucket.includes(' ')) {
+    const [datePart, timePart] = bucket.split(' ');
+    return `${shortDay(datePart)} ${timePart}`;
+  }
+  return shortDay(bucket);
 }
 
 interface TooltipPayloadItem {
@@ -313,6 +328,179 @@ export function TokenBreakdownChart({ data }: { data: TokenBreakdownPoint[] }) {
             <div className="text-[10px] text-surface-400">{formatPercent(row.value / total, 1)}</div>
           </div>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 路由决策漏斗：从收到请求到最终落定（完成/失败）经过的每个阶段，并附带被跳过候选的
+ * 原因分布。横条按阶段数量降序，让「卡在哪个环节」一眼可见。
+ */
+const FUNNEL_STAGE_LABELS: Record<string, string> = {
+  requests: '收到请求',
+  skipped: '跳过候选',
+  completed: '成功完成',
+  failed: '失败',
+};
+
+export function RoutingFunnelChart({
+  funnel,
+  skippedByReason,
+}: {
+  funnel: RoutingFunnelSummary['funnel'];
+  skippedByReason: RoutingFunnelSummary['skippedByReason'];
+}) {
+  if (funnel.length === 0) return <ChartEmpty text="窗口内还没有路由记录" />;
+
+  const maxCount = Math.max(...funnel.map((entry) => entry.count), 1);
+  const rows = funnel.map((entry) => ({
+    label: FUNNEL_STAGE_LABELS[entry.stage] ?? entry.stage,
+    value: entry.count,
+  }));
+
+  return (
+    <div className="space-y-4">
+      <div className="h-52 w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart
+            layout="vertical"
+            data={rows}
+            margin={{ top: 4, right: 20, bottom: 4, left: 4 }}
+          >
+            <XAxis
+              type="number"
+              tick={AXIS_STYLE}
+              tickLine={false}
+              axisLine={false}
+              tickFormatter={(value: number) => formatNumber(value)}
+            />
+            <YAxis
+              type="category"
+              dataKey="label"
+              tick={AXIS_STYLE}
+              tickLine={false}
+              axisLine={false}
+              width={84}
+            />
+            <Tooltip
+              content={
+                <ChartTooltip
+                  formatters={{ value: (value) => `${formatNumber(value)} 次` }}
+                />
+              }
+            />
+            <Bar dataKey="value" name="次数" radius={[0, 3, 3, 0]} maxBarSize={24}>
+              {rows.map((row, index) => (
+                <Cell key={row.label} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+              ))}
+            </Bar>
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+
+      {skippedByReason.length > 0 && (
+        <div>
+          <div className="text-[11px] font-medium text-surface-500 mb-1.5">跳过原因分布</div>
+          <div className="space-y-1.5">
+            {skippedByReason.map((reason) => {
+              const ratio = maxCount > 0 ? reason.count / maxCount : 0;
+              return (
+                <div key={reason.reason} className="flex items-center gap-2">
+                  <span className="w-28 shrink-0 truncate text-[11px] text-surface-500" title={reason.reason}>
+                    {reason.reason}
+                  </span>
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-100">
+                    <div
+                      className="h-full rounded-full"
+                      style={{ width: `${(ratio * 100).toFixed(1)}%`, background: CHART_COLORS[6] }}
+                    />
+                  </div>
+                  <span className="w-20 shrink-0 text-right text-[11px] tabular-nums text-surface-500">
+                    {formatNumber(reason.count)} 次
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 延迟与成功率趋势：每根柱子是 p50/p95 延迟，折线是成功率。用双 Y 轴把量级差很大的
+ * 「毫秒」和「比率」并排展示，观察路由质量与速度是否随时间漂移。
+ */
+export function LatencyTrendChart({ points }: { points: LatencyTrendSummary['points'] }) {
+  if (points.length === 0) return <ChartEmpty text="窗口内还没有延迟数据" />;
+
+  const data = points.map((point) => ({
+    bucket: shortBucket(point.bucket),
+    requests: point.requests,
+    successRate: point.successRate,
+    p50Ms: point.p50Ms,
+    p95Ms: point.p95Ms,
+    avgTTFTMs: point.avgTTFTMs,
+  }));
+
+  return (
+    <div className="space-y-2">
+      <div className="h-72 w-full">
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
+            <XAxis dataKey="bucket" tick={AXIS_STYLE} tickLine={false} axisLine={false} interval="preserveStartEnd" />
+            <YAxis
+              yAxisId="latency"
+              tick={AXIS_STYLE}
+              tickLine={false}
+              axisLine={false}
+              tickFormatter={(value: number) => formatDuration(value)}
+              width={56}
+            />
+            <YAxis
+              yAxisId="rate"
+              orientation="right"
+              tick={AXIS_STYLE}
+              tickLine={false}
+              axisLine={false}
+              domain={[0, 1]}
+              tickFormatter={(value: number) => formatPercent(value, 0)}
+              width={48}
+            />
+            <Tooltip
+              content={
+                <ChartTooltip
+                  formatters={{
+                    p50Ms: (value) => formatDuration(value),
+                    p95Ms: (value) => formatDuration(value),
+                    avgTTFTMs: (value) => formatDuration(value),
+                    successRate: (value) => formatPercent(value),
+                    requests: (value) => `${formatNumber(value)} 次`,
+                  }}
+                />
+              }
+            />
+            <Legend wrapperStyle={{ fontSize: 11 }} />
+            <Bar yAxisId="latency" dataKey="p50Ms" name="P50 延迟" fill={CHART_COLORS[0]} radius={[3, 3, 0, 0]} maxBarSize={18} />
+            <Bar yAxisId="latency" dataKey="p95Ms" name="P95 延迟" fill={CHART_COLORS[3]} radius={[3, 3, 0, 0]} maxBarSize={18} />
+            <Line yAxisId="rate" type="monotone" dataKey="successRate" name="成功率" stroke={CHART_COLORS[1]} strokeWidth={2} dot={false} />
+            <Line
+              yAxisId="latency"
+              type="monotone"
+              dataKey="avgTTFTMs"
+              name="平均 TTFT"
+              stroke={CHART_COLORS[6]}
+              strokeWidth={1.5}
+              strokeDasharray="4 3"
+              dot={false}
+            />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="text-[11px] text-surface-400">
+        柱为延迟（左轴），折线为成功率（右轴）与平均 TTFT（左轴，虚线）。
       </div>
     </div>
   );

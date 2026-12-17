@@ -9,6 +9,8 @@ import {
 import { getRecentCalls, queryCallLogs } from '../../usage/usage-recorder.js';
 import {
   getAuditSummary,
+  getLatencyTrends,
+  getRoutingFunnel,
   getRequestAuditDetail,
   listRequestAudit,
   type AuditQuery,
@@ -69,5 +71,21 @@ export function auditSummary(days?: number, profileId?: string) {
   return getAuditSummary({
     days: days && days > 0 ? days : 7,
     profileId: profileId || getActiveProfileId(),
+  });
+}
+
+/** Routing decision funnel over a time window — where routing pressure builds up. */
+export function auditRoutingFunnel(days?: number, profileId?: string) {
+  return getRoutingFunnel({
+    days: days && days > 0 ? days : 7,
+    profileId: profileId || getActiveProfileId(),
+  });
+}
+
+/** Latency and success-rate trends bucketed by day or hour. */
+export function auditLatencyTrends(days?: number, granularity?: 'day' | 'hour') {
+  return getLatencyTrends({
+    days: days && days > 0 ? days : 7,
+    granularity: granularity === 'hour' ? 'hour' : 'day',
   });
 }

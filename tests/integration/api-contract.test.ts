@@ -149,6 +149,8 @@ vi.mock('../../src/main/services/usage-service.js', () => ({
   auditList: benign,
   auditDetail: benign,
   auditSummary: benign,
+  auditRoutingFunnel: benign,
+  auditLatencyTrends: benign,
 }));
 
 vi.mock('../../src/main/services/profile-service.js', () => ({

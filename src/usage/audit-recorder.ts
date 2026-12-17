@@ -9,6 +9,8 @@ import type {
   AuditQuery,
   AuditStatus,
   AuditSummary,
+  LatencyTrendSummary,
+  RoutingFunnelSummary,
   RequestAuditEvent,
   RequestAuditRecord,
 } from '../shared/types/observability.js';
@@ -667,6 +669,149 @@ export function deleteOldAuditRecords(cutoffIso: string): number {
     return result.changes;
   });
   return run();
+}
+
+/**
+ * Routing decision funnel over a time window: how many candidates were
+ * considered, which were skipped (and why), which were selected, and how the
+ * requests ultimately resolved. Sourced from `request_audit` counts plus the
+ * `candidate.skipped` event trail.
+ */
+export function getRoutingFunnel(options: { days?: number; profileId?: string } = {}): RoutingFunnelSummary {
+  const days = Math.min(Math.max(options.days ?? 7, 1), 365);
+  const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  const db = readDatabase();
+  const profileId = options.profileId ?? getActiveProfileId();
+  const scopeValues: string[] = [cutoff, profileId];
+  const scopeSql = 'WHERE started_at >= ? AND (profile_id = ? OR profile_id IS NULL)';
+
+  const auditRows = db
+    .prepare(
+      `SELECT
+         COUNT(*) as requests,
+         SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END) as completed,
+         SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) as in_flight,
+         SUM(CASE WHEN status NOT IN ('success', 'in_progress') THEN 1 ELSE 0 END) as failed
+       FROM request_audit ${scopeSql}`
+    )
+    .get(...scopeValues) as {
+      requests: number;
+      completed: number;
+      in_flight: number;
+      failed: number;
+    };
+
+  const totalRequests = Number(auditRows?.requests ?? 0);
+  const completed = Number(auditRows?.completed ?? 0);
+  const inFlight = Number(auditRows?.in_flight ?? 0);
+  const failed = Number(auditRows?.failed ?? 0);
+
+  const skippedRows = db
+    .prepare(
+      `SELECT e.reason as reason, COUNT(*) as count
+       FROM request_audit_events e
+       JOIN request_audit r ON r.request_id = e.request_id
+       WHERE r.started_at >= ? AND (r.profile_id = ? OR r.profile_id IS NULL)
+         AND e.event = 'candidate.skipped' AND e.reason IS NOT NULL
+       GROUP BY e.reason ORDER BY count DESC`
+    )
+    .all(cutoff, profileId) as Array<{ reason: string; count: number }>;
+
+  const skippedByReason = skippedRows.map((row) => ({
+    reason: row.reason,
+    count: row.count,
+  }));
+  const totalSkipped = skippedByReason.reduce((sum, row) => sum + row.count, 0);
+
+  const funnel = [
+    { stage: 'requests', count: totalRequests },
+    { stage: 'skipped', count: totalSkipped },
+    { stage: 'completed', count: completed },
+    { stage: 'failed', count: failed },
+  ].filter((entry) => entry.count > 0);
+
+  return {
+    windowDays: days,
+    profileId,
+    requests: totalRequests,
+    completed,
+    failed,
+    skippedByReason,
+    funnel,
+  };
+}
+
+/**
+ * Latency and success-rate trends bucketed by day (default) or hour. Each
+ * bucket reports p50/p95 duration, success rate and average time-to-first-token
+ * so the console can show whether routing quality is drifting over the window.
+ */
+export function getLatencyTrends(options: { days?: number; granularity?: 'day' | 'hour' } = {}): LatencyTrendSummary {
+  const days = Math.min(Math.max(options.days ?? 7, 1), 365);
+  const granularity = options.granularity === 'hour' ? 'hour' : 'day';
+  const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+  const db = readDatabase();
+  const profileId = getActiveProfileId();
+  const scopeValues: string[] = [cutoff, profileId];
+  const scopeSql = 'WHERE started_at >= ? AND (profile_id = ? OR profile_id IS NULL)';
+
+  const bucketExpr = granularity === 'hour'
+    ? 'strftime(\'%Y-%m-%d %H\', started_at)'
+    : 'date(started_at)';
+
+  const rows = db
+    .prepare(
+      `SELECT ${bucketExpr} as bucket,
+              status,
+              duration_ms,
+              time_to_first_token_ms
+       FROM request_audit ${scopeSql}
+       ORDER BY started_at ASC`
+    )
+    .all(...scopeValues) as Array<{
+      bucket: string;
+      status: string;
+      duration_ms: number | null;
+      time_to_first_token_ms: number | null;
+    }>;
+
+  const buckets = new Map<
+    string,
+    { durations: number[]; ttfts: number[]; settled: number; success: number }
+  >();
+  for (const row of rows) {
+    const bucket = row.bucket;
+    if (!bucket) continue;
+    const entry = buckets.get(bucket) ?? { durations: [], ttfts: [], settled: 0, success: 0 };
+    if (row.status === 'in_progress') continue;
+    entry.settled += 1;
+    if (row.status === 'success') entry.success += 1;
+    if (row.duration_ms !== null && row.duration_ms > 0) entry.durations.push(Number(row.duration_ms));
+    if (row.time_to_first_token_ms !== null && row.time_to_first_token_ms > 0) {
+      entry.ttfts.push(Number(row.time_to_first_token_ms));
+    }
+    buckets.set(bucket, entry);
+  }
+
+  const points = [...buckets.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+    .map(([bucket, entry]) => {
+      const durations = entry.durations.slice().sort((a, b) => a - b);
+      const ttfts = entry.ttfts.slice().sort((a, b) => a - b);
+      return {
+        bucket,
+        requests: entry.settled,
+        successRate: entry.settled > 0 ? entry.success / entry.settled : 0,
+        p50Ms: percentile(durations, 0.5),
+        p95Ms: percentile(durations, 0.95),
+        avgTTFTMs:
+          ttfts.length > 0
+            ? Math.round(ttfts.reduce((sum, value) => sum + value, 0) / ttfts.length)
+            : null,
+      };
+    });
+
+  return { windowDays: days, granularity, points };
 }
 
 /** Collapse a stream of scheduler trace events into the audit tables. */

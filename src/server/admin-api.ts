@@ -336,6 +336,21 @@ export async function registerAdminApi(app: FastifyInstance, opts: AdminApiOptio
       usageService.auditSummary(clampDays(request.query.days, 7), request.query.profileId)
   );
 
+  app.get<{ Querystring: { days?: string; profileId?: string } }>(
+    '/api/usage/routing-funnel',
+    async (request) =>
+      usageService.auditRoutingFunnel(clampDays(request.query.days, 7), request.query.profileId)
+  );
+
+  app.get<{ Querystring: { days?: string; granularity?: string } }>(
+    '/api/usage/latency-trends',
+    async (request) =>
+      usageService.auditLatencyTrends(
+        clampDays(request.query.days, 7),
+        request.query.granularity === 'hour' ? 'hour' : 'day'
+      )
+  );
+
   // ─── Configuration profiles ───────────────────────────────────────
   app.get('/api/profiles', async () => profileService.listProfileViews());
   app.get('/api/profiles/active', async () => profileService.activeProfileView());

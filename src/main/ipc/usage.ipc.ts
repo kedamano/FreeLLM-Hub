@@ -91,6 +91,14 @@ export function registerUsageIpc(gateway: GatewayManager): void {
   registerIpcHandler('usage:audit-summary', async (_e, days?: number, profileId?: string) =>
     usageService.auditSummary(days, profileId)
   );
+  registerIpcHandler('usage:routing-funnel', async (_e, days?: number, profileId?: string) =>
+    usageService.auditRoutingFunnel(days, profileId)
+  );
+  registerIpcHandler(
+    'usage:latency-trends',
+    async (_e, days?: number, granularity?: 'day' | 'hour') =>
+      usageService.auditLatencyTrends(days, granularity)
+  );
   registerIpcHandler('usage:export-logs', async (_e, input?: unknown) => {
     const raw = (input ?? {}) as Record<string, unknown>;
     const format: ExportFormat = raw.format === 'jsonl' ? 'jsonl' : 'csv';

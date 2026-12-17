@@ -74,6 +74,8 @@ export const ADMIN_ROUTE_BINDINGS: Record<IpcChannel, AdminRouteBinding> = {
   'usage:audit-detail': { method: 'GET', path: '/audit/requests/:requestId' },
   'usage:audit-replay': { method: 'POST', path: '/audit/replay' },
   'usage:audit-summary': { method: 'GET', path: '/audit/summary' },
+  'usage:routing-funnel': { method: 'GET', path: '/usage/routing-funnel' },
+  'usage:latency-trends': { method: 'GET', path: '/usage/latency-trends' },
 
   'profiles:list': { method: 'GET', path: '/profiles' },
   'profiles:active': { method: 'GET', path: '/profiles/active' },

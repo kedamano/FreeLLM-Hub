@@ -105,6 +105,10 @@ const api = {
       stream?: boolean;
     }) => invoke('usage:audit-replay', input),
     auditSummary: (days?: number, profileId?: string) => invoke('usage:audit-summary', days, profileId),
+    routingFunnel: (days?: number, profileId?: string) =>
+      invoke('usage:routing-funnel', days, profileId),
+    latencyTrends: (days?: number, granularity?: 'day' | 'hour') =>
+      invoke('usage:latency-trends', days, granularity),
     exportLogs: (input?: { format?: 'csv' | 'jsonl'; profileId?: string; limit?: number }) =>
       invoke('usage:export-logs', input),
     wipeData: (input?: { profileId?: string }) => invoke('usage:wipe-data', input),

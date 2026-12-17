@@ -11,6 +11,7 @@ import type {
   ConfigExportResult,
   ConfigImportResult,
   CostSummary,
+  LatencyTrendSummary,
   OAuthCredentialState,
   OAuthFlowState,
   ProfileActionResult,
@@ -18,6 +19,7 @@ import type {
   ProfileImportResult,
   ProfileView,
   RoutingActionResult,
+  RoutingFunnelSummary,
   RoutingGroupView,
   ProviderDailyPoint,
   ProviderQuotaUsage,
@@ -257,6 +259,14 @@ function createHttpApi(): FreeLLMApi {
         postJson<AuditReplayResult>(routeUrl('usage:audit-replay'), input),
       auditSummary: (days?: number, profileId?: string) =>
         http<AuditSummary>(withQuery(routeUrl('usage:audit-summary'), { days, profileId })),
+      routingFunnel: (days?: number, profileId?: string) =>
+        http<RoutingFunnelSummary>(
+          withQuery(routeUrl('usage:routing-funnel'), { days, profileId })
+        ),
+      latencyTrends: (days?: number, granularity?: 'day' | 'hour') =>
+        http<LatencyTrendSummary>(
+          withQuery(routeUrl('usage:latency-trends'), { days, granularity })
+        ),
       exportLogs: (input?: { format?: 'csv' | 'jsonl'; profileId?: string; limit?: number }) =>
         postJson<{ format: string; content: string }>(routeUrl('usage:export-logs'), input ?? {}),
       wipeData: (input?: { profileId?: string }) =>
