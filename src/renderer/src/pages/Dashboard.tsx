@@ -4,8 +4,8 @@ import { useIPC, getFreellmApi } from '../hooks/useIPC';
 import { unwrapIpc } from '../lib/ipc-result';
 import { LoadingState, ErrorState } from '../components/ErrorBoundary';
 import { TokenCostTrendChart } from '../components/charts';
-import { formatNumber, formatTokens, formatUsd } from '../lib/format';
-import type { CostSummary } from '../../../shared/types/observability.js';
+import { formatDuration, formatNumber, formatTimestamp, formatTokens, formatUsd } from '../lib/format';
+import type { CostSummary, SchedulerStatusSummary } from '../../../shared/types/observability.js';
 
 interface DashboardData {
   totalRequests: number;
@@ -65,6 +65,41 @@ export default function Dashboard() {
     if (!api) return null;
     return unwrapIpc<GatewayStatus>(await api.gateway.status());
   });
+
+  const {
+    data: scheduler,
+    refetch: refetchScheduler,
+  } = useIPC<SchedulerStatusSummary | null>(async () => {
+    const api = getFreellmApi();
+    if (!api) return null;
+    return unwrapIpc<SchedulerStatusSummary>(await api.scheduler.status());
+  });
+
+  const [resetBusy, setResetBusy] = useState(false);
+
+  const resetCircuit = useCallback(async (providerId: string) => {
+    const api = getFreellmApi();
+    if (!api) return;
+    setResetBusy(true);
+    try {
+      await api.scheduler.resetCircuit(providerId);
+      await refetchScheduler();
+    } finally {
+      setResetBusy(false);
+    }
+  }, [refetchScheduler]);
+
+  const resetAllCircuits = useCallback(async () => {
+    const api = getFreellmApi();
+    if (!api) return;
+    setResetBusy(true);
+    try {
+      await api.scheduler.resetAllCircuits();
+      await refetchScheduler();
+    } finally {
+      setResetBusy(false);
+    }
+  }, [refetchScheduler]);
 
   // A rolling 7-day window powers the two overview panels below the fold (read-only).
   const { data: cost } = useIPC<CostSummary | null>(async () => {
@@ -245,8 +280,61 @@ export default function Dashboard() {
             />
             <StatusRow label="Ollama" status="local" />
             <StatusRow label="数据库" status="running" />
-            <StatusRow label="调度器" status="running" />
           </div>
+        </div>
+
+        {/* Scheduler circuit + health panel */}
+        <div className="card card-hover">
+          <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center gap-2">
+              <ZapIcon size={16} className="text-primary-500" />
+              <h3 className="text-sm font-semibold text-surface-800">调度器熔断</h3>
+            </div>
+            <button
+              onClick={resetAllCircuits}
+              disabled={resetBusy || !scheduler || scheduler.providers.length === 0}
+              className="btn-ghost text-xs shrink-0 disabled:opacity-50"
+            >
+              全部重置
+            </button>
+          </div>
+          {scheduler === null ? (
+            <div className="text-sm text-surface-500 py-4 text-center">
+              未连接后端服务，无法获取调度器状态
+            </div>
+          ) : scheduler.providers.length === 0 ? (
+            <div className="text-sm text-surface-500 py-4 text-center">暂无服务商</div>
+          ) : (
+            <ul className="space-y-2">
+              {scheduler.providers.map((p) => (
+                <li
+                  key={p.providerId}
+                  className="flex items-start justify-between gap-2 py-1.5 border-b border-surface-100 last:border-0"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium text-surface-700 truncate">{p.providerName}</span>
+                      <CircuitBadge state={p.circuitState} />
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-surface-400">
+                      {p.health
+                        ? `健康：${p.health.ok ? '正常' : '异常'} · 延迟 ${formatDuration(p.health.latencyMs)} · 连续失败 ${p.health.consecutiveFailures} 次 · ${formatTimestamp(p.health.checkedAt)}`
+                        : '暂无探活数据'}
+                    </div>
+                  </div>
+                  {p.circuitState !== 'closed' && (
+                    <button
+                      onClick={() => resetCircuit(p.providerId)}
+                      disabled={resetBusy}
+                      className="px-2 py-1 rounded-md text-[11px] font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 disabled:opacity-50 shrink-0"
+                    >
+                      重置熔断
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </div>
 
@@ -328,5 +416,21 @@ function StatusRow({ label, status }: { label: string; status: RowStatus }) {
         <span className={`w-2 h-2 rounded-full ${config.dot} ring-2 ${config.ring}`} />
       </div>
     </div>
+  );
+}
+
+type CircuitState = 'closed' | 'open' | 'half-open';
+
+function CircuitBadge({ state }: { state: CircuitState }) {
+  const configs: Record<CircuitState, { bg: string; text: string; label: string }> = {
+    closed: { bg: 'bg-emerald-50', text: 'text-emerald-600', label: '正常' },
+    'half-open': { bg: 'bg-amber-50', text: 'text-amber-600', label: '半开' },
+    open: { bg: 'bg-red-50', text: 'text-red-600', label: '熔断' },
+  };
+  const config = configs[state];
+  return (
+    <span className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${config.bg} ${config.text} shrink-0`}>
+      {config.label}
+    </span>
   );
 }

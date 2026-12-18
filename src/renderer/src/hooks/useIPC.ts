@@ -24,6 +24,7 @@ import type {
   ProviderDailyPoint,
   ProviderQuotaUsage,
   ResponseCacheStats,
+  SchedulerStatusSummary,
   PlaygroundChatInput,
   PlaygroundChatResult,
   ModelVisibilityActionResult,
@@ -207,7 +208,7 @@ function createHttpApi(): FreeLLMApi {
         }),
     },
     scheduler: {
-      status: () => http<unknown>(routeUrl('scheduler:status')),
+      status: () => http<SchedulerStatusSummary>(routeUrl('scheduler:status')),
       resetCircuit: (providerId: string) =>
         postJson<{ success: boolean }>(routeUrl('scheduler:reset-circuit'), { providerId }),
       resetAllCircuits: () => postJson<{ success: boolean }>(routeUrl('scheduler:reset-all-circuits')),

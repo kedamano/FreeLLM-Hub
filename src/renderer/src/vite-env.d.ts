@@ -25,6 +25,7 @@ import type {
   ProviderDailyPoint,
   ProviderQuotaUsage,
   ResponseCacheStats,
+  SchedulerStatusSummary,
   PlaygroundChatInput,
   PlaygroundChatResult,
   ModelVisibilityActionResult,
@@ -123,7 +124,7 @@ declare global {
         }) => Promise<ModelVisibilityActionResult>;
       };
       scheduler: {
-        status: () => Promise<unknown>;
+        status: () => Promise<SchedulerStatusSummary>;
         resetCircuit: (providerId: string) => Promise<{ success: boolean }>;
         resetAllCircuits: () => Promise<{ success: boolean }>;
       };

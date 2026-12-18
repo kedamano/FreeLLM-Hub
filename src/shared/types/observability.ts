@@ -546,3 +546,24 @@ export interface PlaygroundChatResult {
   durationMs: number;
   error?: string;
 }
+
+/**
+ * Scheduler health snapshot: per-provider circuit-breaker state plus the latest
+ * health-probe result. Exposed so the console can show which providers are being
+ * avoided (open circuit) or recently probed as unhealthy, and let the user reset
+ * a tripped circuit without restarting the app.
+ */
+export interface SchedulerStatusSummary {
+  providers: Array<{
+    providerId: string;
+    providerName: string;
+    circuitState: 'closed' | 'open' | 'half-open';
+    isEnabled: boolean;
+    health: {
+      ok: boolean;
+      latencyMs: number;
+      consecutiveFailures: number;
+      checkedAt: string;
+    } | null;
+  }>;
+}
