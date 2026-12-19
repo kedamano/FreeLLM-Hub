@@ -454,6 +454,7 @@ export async function registerAdminApi(app: FastifyInstance, opts: AdminApiOptio
   });
 
   app.post('/api/scheduler/reset-all-circuits', async () => schedulerService.resetAllCircuits(scheduler));
+  app.post('/api/scheduler/probe-now', async () => schedulerService.probeHealthNow());
 
   // ─── Gateway ───────────────────────────────────────────────────────
   app.get('/api/gateway/status', async (_request, reply) => sendValue(reply, gateway.getStatus()));

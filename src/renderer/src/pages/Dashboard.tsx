@@ -76,6 +76,7 @@ export default function Dashboard() {
   });
 
   const [resetBusy, setResetBusy] = useState(false);
+  const [probeBusy, setProbeBusy] = useState(false);
 
   const resetCircuit = useCallback(async (providerId: string) => {
     const api = getFreellmApi();
@@ -86,6 +87,18 @@ export default function Dashboard() {
       await refetchScheduler();
     } finally {
       setResetBusy(false);
+    }
+  }, [refetchScheduler]);
+
+  const probeHealthNow = useCallback(async () => {
+    const api = getFreellmApi();
+    if (!api) return;
+    setProbeBusy(true);
+    try {
+      await api.scheduler.probeNow();
+      await refetchScheduler();
+    } finally {
+      setProbeBusy(false);
     }
   }, [refetchScheduler]);
 
@@ -296,6 +309,13 @@ export default function Dashboard() {
               className="btn-ghost text-xs shrink-0 disabled:opacity-50"
             >
               全部重置
+            </button>
+            <button
+              onClick={probeHealthNow}
+              disabled={probeBusy}
+              className="btn-ghost text-xs shrink-0 disabled:opacity-50"
+            >
+              {probeBusy ? '探活中…' : '立即探活'}
             </button>
           </div>
           {scheduler === null ? (

@@ -54,6 +54,7 @@ export const ADMIN_ROUTE_BINDINGS: Record<IpcChannel, AdminRouteBinding> = {
   'scheduler:status': { method: 'GET', path: '/scheduler/status' },
   'scheduler:reset-circuit': { method: 'POST', path: '/scheduler/reset-circuit' },
   'scheduler:reset-all-circuits': { method: 'POST', path: '/scheduler/reset-all-circuits' },
+  'scheduler:probe-now': { method: 'POST', path: '/scheduler/probe-now' },
 
   'settings:get': { method: 'GET', path: '/settings/:key' },
   'settings:set': { method: 'PUT', path: '/settings/:key' },

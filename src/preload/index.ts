@@ -67,6 +67,7 @@ const api = {
     status: () => invoke('scheduler:status'),
     resetCircuit: (providerId: string) => invoke('scheduler:reset-circuit', providerId),
     resetAllCircuits: () => invoke('scheduler:reset-all-circuits'),
+    probeNow: () => invoke('scheduler:probe-now'),
   },
 
   settings: {

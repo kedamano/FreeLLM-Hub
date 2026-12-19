@@ -18,6 +18,7 @@ import { getUpdateService, type UpdateState } from './services/update-service.js
 import { getAppConfig } from '../core/config/app-config.js';
 import { HealthProbe } from '../scheduler/health-probe.js';
 import { getHealthStore } from '../scheduler/health-store.js';
+import { setHealthProbe } from './services/scheduler-service.js';
 import { notify as systemNotify } from './services/update-service.js';
 import { startBudgetChecks } from '../usage/budget-service.js';
 import { getActiveProfileId } from '../core/settings/profile-store.js';
@@ -34,6 +35,7 @@ export class AppLifecycle {
   private disposeLogRetention: () => void = () => {};
   private disposeUpdateChecks: () => void = () => {};
   private disposeHealthProbe: () => void = () => {};
+  private healthProbe: HealthProbe | null = null;
   private disposeBudgetChecks: () => void = () => {};
 
   constructor() {
@@ -137,7 +139,15 @@ export class AppLifecycle {
       },
       onResult: (result) => getHealthStore().record(result),
     });
+    this.healthProbe = probe;
     this.disposeHealthProbe = probe.start();
+    setHealthProbe(probe);
+  }
+
+  /** Manually trigger a probe round for every enabled provider and refresh the store. */
+  async probeHealthNow(): Promise<void> {
+    if (!this.healthProbe) return;
+    await this.healthProbe.probeNow();
   }
 
   /** Manual (tray) or startup auto-check; both funnel the result back into the menu. */

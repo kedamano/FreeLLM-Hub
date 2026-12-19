@@ -127,6 +127,7 @@ declare global {
         status: () => Promise<SchedulerStatusSummary>;
         resetCircuit: (providerId: string) => Promise<{ success: boolean }>;
         resetAllCircuits: () => Promise<{ success: boolean }>;
+        probeNow: () => Promise<{ success: boolean }>;
       };
       settings: {
         get: (key: string) => Promise<string | null>;

@@ -124,6 +124,7 @@ vi.mock('../../src/main/services/scheduler-service.js', () => ({
   schedulerStatus: benign,
   resetCircuit: benign,
   resetAllCircuits: benign,
+  probeHealthNow: benign,
 }));
 
 vi.mock('../../src/main/services/settings-service.js', () => ({

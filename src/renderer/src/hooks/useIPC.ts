@@ -212,6 +212,7 @@ function createHttpApi(): FreeLLMApi {
       resetCircuit: (providerId: string) =>
         postJson<{ success: boolean }>(routeUrl('scheduler:reset-circuit'), { providerId }),
       resetAllCircuits: () => postJson<{ success: boolean }>(routeUrl('scheduler:reset-all-circuits')),
+      probeNow: () => postJson<{ success: boolean }>(routeUrl('scheduler:probe-now')),
     },
     settings: {
       get: (key: string) => http<string | null>(routeUrl('settings:get', { key })),

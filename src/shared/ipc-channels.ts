@@ -34,6 +34,7 @@ export const IPC_CHANNELS = [
   'scheduler:status',
   'scheduler:reset-circuit',
   'scheduler:reset-all-circuits',
+  'scheduler:probe-now',
   'settings:get',
   'settings:set',
   'settings:get-all',

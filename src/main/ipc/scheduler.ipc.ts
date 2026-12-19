@@ -8,4 +8,5 @@ export function registerSchedulerIpc(scheduler: Scheduler): void {
     schedulerService.resetCircuit(scheduler, providerId)
   );
   registerIpcHandler('scheduler:reset-all-circuits', async () => schedulerService.resetAllCircuits(scheduler));
+  registerIpcHandler('scheduler:probe-now', async () => schedulerService.probeHealthNow());
 }
